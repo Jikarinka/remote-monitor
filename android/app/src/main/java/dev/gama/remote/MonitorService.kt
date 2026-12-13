@@ -80,8 +80,8 @@ class MonitorService : LifecycleService() {
         super.onDestroy()
     }
 
-    override fun onBind(intent: Intent?): IBinder? {
-        super.onBind(intent ?: Intent())
+    override fun onBind(intent: Intent): IBinder? {
+        super.onBind(intent)
         return null
     }
 
