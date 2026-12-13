@@ -2,7 +2,8 @@
 package dev.gama.remote
 
 import android.annotation.SuppressLint
-import android.app.Activity
+import android.app.ActivityManager
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -14,14 +15,15 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import java.net.NetworkInterface
 import java.util.Collections
 
 /**
- * Layar kontrol: minta semua izin, tampilkan token & alamat IP (termasuk Tailscale kalau
- * terpasang), dan tombol pintas ke setting yang sering dibutuhkan agar service tidak dibunuh
- * oleh battery manager pabrikan.
+ * Layar kontrol + dasbor diagnostik: status izin apa adanya (bukan asumsi), dan tombol untuk
+ * melihat/menyalin log app sendiri (debug.log) tanpa perlu adb/root, supaya kalau ada yang
+ * tidak jalan (kamera/notifikasi/lokasi) penyebabnya bisa dibaca langsung dari HP.
  */
 class MainActivity : AppCompatActivity() {
 
@@ -53,8 +55,19 @@ class MainActivity : AppCompatActivity() {
             startActivity(Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS"))
         }
         findViewById<Button>(R.id.btnAutostart).setOnClickListener { openAutostartSettings() }
+        findViewById<Button>(R.id.btnLocationBg).setOnClickListener { requestBackgroundLocation() }
         findViewById<Button>(R.id.btnRegenToken).setOnClickListener {
             Prefs.regenerateToken(this)
+            refresh()
+        }
+        findViewById<Button>(R.id.btnCopyLog).setOnClickListener {
+            val log = DebugLog.read(this)
+            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+            cm.setPrimaryClip(android.content.ClipData.newPlainText("log", log))
+            Toast.makeText(this, "Log disalin ke clipboard", Toast.LENGTH_SHORT).show()
+        }
+        findViewById<Button>(R.id.btnClearLog).setOnClickListener {
+            DebugLog.clear(this)
             refresh()
         }
 
@@ -66,6 +79,23 @@ class MainActivity : AppCompatActivity() {
         refresh()
     }
 
+    override fun onRequestPermissionsResult(requestCode: Int, perms: Array<out String>, results: IntArray) {
+        super.onRequestPermissionsResult(requestCode, perms, results)
+        DebugLog.log(this, "MainActivity", "Hasil izin: " + perms.zip(results.toTypedArray())
+            .joinToString { (p, r) -> "$p=${if (r == 0) "granted" else "denied"}" })
+        refresh()
+    }
+
+    private fun requestBackgroundLocation() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            ActivityCompat.requestPermissions(
+                this, arrayOf(android.Manifest.permission.ACCESS_BACKGROUND_LOCATION), 2
+            )
+        } else {
+            Toast.makeText(this, "Tidak perlu di versi Android ini", Toast.LENGTH_SHORT).show()
+        }
+    }
+
     @SuppressLint("SetTextI18n")
     private fun refresh() {
         val token = Prefs.token(this)
@@ -74,6 +104,38 @@ class MainActivity : AppCompatActivity() {
         findViewById<TextView>(R.id.statusText).text =
             "Hubungkan dari app iPhone memakai salah satu alamat di bawah + token ini.\n" +
             "Kalau pakai Tailscale, cari yang berawalan 100."
+
+        findViewById<TextView>(R.id.diagText).text = buildDiagnosticText()
+    }
+
+    private fun buildDiagnosticText(): String {
+        val sb = StringBuilder()
+        sb.appendLine("=== STATUS NYATA (dicek sekarang) ===")
+        sb.appendLine(permLine("Kamera", android.Manifest.permission.CAMERA))
+        sb.appendLine(permLine("Lokasi (saat dipakai)", android.Manifest.permission.ACCESS_FINE_LOCATION))
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            sb.appendLine(permLine("Lokasi latar belakang", android.Manifest.permission.ACCESS_BACKGROUND_LOCATION))
+        }
+        val pm = getSystemService(PowerManager::class.java)
+        sb.appendLine("Battery optimization diabaikan: ${pm.isIgnoringBatteryOptimizations(packageName)}")
+        val notifOn = NotificationManagerCompat.getEnabledListenerPackages(this).contains(packageName)
+        sb.appendLine("Akses notifikasi aktif: $notifOn")
+        sb.appendLine("Service pemantauan sedang berjalan: ${isServiceRunning()}")
+        sb.appendLine()
+        sb.appendLine("=== LOG TERAKHIR ===")
+        sb.append(DebugLog.read(this).takeLast(2500))
+        return sb.toString()
+    }
+
+    private fun permLine(label: String, perm: String): String {
+        val granted = ActivityCompat.checkSelfPermission(this, perm) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        return "$label: $granted"
+    }
+
+    @Suppress("DEPRECATION")
+    private fun isServiceRunning(): Boolean {
+        val am = getSystemService(ActivityManager::class.java) ?: return false
+        return am.getRunningServices(50).any { it.service.className == MonitorService::class.java.name }
     }
 
     private fun localAddresses(): String = try {

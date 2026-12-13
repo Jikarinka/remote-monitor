@@ -17,6 +17,7 @@
     <uses-feature android:name="android.hardware.camera" android:required="false" />
 
     <application
+        android:name=".MonitorApp"
         android:allowBackup="false"
         android:label="Remote Monitor"
         android:icon="@mipmap/ic_launcher"

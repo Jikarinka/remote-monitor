@@ -29,6 +29,7 @@ class MonitorService : LifecycleService() {
     private val locationCallback = object : LocationCallback() {
         override fun onLocationResult(result: LocationResult) {
             val loc = result.lastLocation ?: return
+            DebugLog.log(this@MonitorService, "Location", "update: ${loc.latitude}, ${loc.longitude}")
             lastLocationJson = JSONObject()
                 .put("lat", loc.latitude)
                 .put("lon", loc.longitude)
@@ -41,6 +42,7 @@ class MonitorService : LifecycleService() {
 
     override fun onCreate() {
         super.onCreate()
+        DebugLog.log(this, "MonitorService", "onCreate")
         startForeground(NOTIF_ID, buildNotification())
 
         camera = CameraFrameProvider(this).also { it.start(this) }
@@ -49,9 +51,9 @@ class MonitorService : LifecycleService() {
         server = HttpServer(Prefs.PORT, token, camera!!) { lastLocationJson }
         try {
             server?.start(NanoHTTPDTimeoutMs, false)
+            DebugLog.log(this, "MonitorService", "Server HTTP jalan di port ${Prefs.PORT}")
         } catch (e: Exception) {
-            // Port mungkin dipakai proses sebelumnya yang belum mati; service tetap hidup,
-            // notifikasi & lokasi tetap dikirim lewat EventBus walau server HTTP gagal start.
+            DebugLog.logThrowable(this, "MonitorService", e)
         }
 
         fused = LocationServices.getFusedLocationProviderClient(this)
@@ -59,13 +61,29 @@ class MonitorService : LifecycleService() {
     }
 
     private fun startLocationUpdates() {
-        if (ActivityCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION)
-            != PackageManager.PERMISSION_GRANTED
-        ) return
+        val fineGranted = ActivityCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) ==
+            PackageManager.PERMISSION_GRANTED
+        val bgGranted = Build.VERSION.SDK_INT < Build.VERSION_CODES.Q ||
+            ActivityCompat.checkSelfPermission(this, Manifest.permission.ACCESS_BACKGROUND_LOCATION) ==
+                PackageManager.PERMISSION_GRANTED
+        DebugLog.log(this, "MonitorService", "Izin lokasi: fine=$fineGranted background=$bgGranted")
+        if (!fineGranted) {
+            DebugLog.log(this, "MonitorService", "Lokasi TIDAK dimulai: izin ACCESS_FINE_LOCATION belum ada")
+            return
+        }
+        if (!bgGranted) {
+            DebugLog.log(this, "MonitorService", "PERINGATAN: izin lokasi latar belakang belum ada — " +
+                "update lokasi kemungkinan berhenti begitu app ditutup/dibackground")
+        }
         val req = LocationRequest.Builder(Priority.PRIORITY_BALANCED_POWER_ACCURACY, 30_000L)
             .setMinUpdateIntervalMillis(15_000L)
             .build()
-        fused.requestLocationUpdates(req, locationCallback, Looper.getMainLooper())
+        try {
+            fused.requestLocationUpdates(req, locationCallback, Looper.getMainLooper())
+            DebugLog.log(this, "MonitorService", "requestLocationUpdates terpasang")
+        } catch (e: Exception) {
+            DebugLog.logThrowable(this, "MonitorService", e)
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -74,6 +92,7 @@ class MonitorService : LifecycleService() {
     }
 
     override fun onDestroy() {
+        DebugLog.log(this, "MonitorService", "onDestroy (service dihentikan)")
         server?.stop()
         camera?.stop()
         if (::fused.isInitialized) fused.removeLocationUpdates(locationCallback)

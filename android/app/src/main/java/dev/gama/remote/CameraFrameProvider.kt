@@ -28,16 +28,21 @@ class CameraFrameProvider(private val ctx: Context) {
     fun start(owner: LifecycleOwner, useFrontCamera: Boolean = false) {
         val future = ProcessCameraProvider.getInstance(ctx)
         future.addListener({
-            val provider = future.get()
-            cameraProvider = provider
-            val analysis = ImageAnalysis.Builder()
-                .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
-                .build()
-            analysis.setAnalyzer(ContextCompat.getMainExecutor(ctx)) { image -> onFrame(image) }
-            val selector = if (useFrontCamera) CameraSelector.DEFAULT_FRONT_CAMERA
-                           else CameraSelector.DEFAULT_BACK_CAMERA
-            provider.unbindAll()
-            provider.bindToLifecycle(owner, selector, analysis)
+            try {
+                val provider = future.get()
+                cameraProvider = provider
+                val analysis = ImageAnalysis.Builder()
+                    .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                    .build()
+                analysis.setAnalyzer(ContextCompat.getMainExecutor(ctx)) { image -> onFrame(image) }
+                val selector = if (useFrontCamera) CameraSelector.DEFAULT_FRONT_CAMERA
+                               else CameraSelector.DEFAULT_BACK_CAMERA
+                provider.unbindAll()
+                provider.bindToLifecycle(owner, selector, analysis)
+                DebugLog.log(ctx, "Camera", "bindToLifecycle sukses (front=$useFrontCamera)")
+            } catch (t: Throwable) {
+                DebugLog.logThrowable(ctx, "Camera", t)
+            }
         }, ContextCompat.getMainExecutor(ctx))
     }
 

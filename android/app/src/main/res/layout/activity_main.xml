@@ -1,7 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
-    android:layout_height="match_parent"
+    android:layout_height="match_parent">
+<LinearLayout
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
     android:orientation="vertical"
     android:padding="20dp">
 
@@ -19,6 +22,18 @@
         android:textIsSelectable="true"
         android:textSize="14sp"
         android:fontFamily="monospace"
+        android:layout_marginBottom="16dp" />
+
+    <TextView
+        android:id="@+id/diagText"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:textIsSelectable="true"
+        android:textSize="13sp"
+        android:fontFamily="monospace"
+        android:background="#1A1A1A"
+        android:textColor="#CCCCCC"
+        android:padding="10dp"
         android:layout_marginBottom="16dp" />
 
     <Button
@@ -53,9 +68,29 @@
         android:text="3. Buka setting autostart (MIUI/Oppo/Vivo/Samsung)" />
 
     <Button
+        android:id="@+id/btnLocationBg"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="4. Izinkan lokasi \&quot;Izinkan selalu\&quot; (latar belakang)" />
+
+    <Button
         android:id="@+id/btnRegenToken"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="12dp"
         android:text="Buat ulang token" />
+
+    <Button
+        android:id="@+id/btnCopyLog"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12dp"
+        android:text="Salin log diagnostik" />
+
+    <Button
+        android:id="@+id/btnClearLog"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="Hapus log" />
 </LinearLayout>
+</ScrollView>
