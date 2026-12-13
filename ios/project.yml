@@ -16,11 +16,15 @@ targets:
         NSLocationWhenInUseUsageDescription: "Dipakai untuk menampilkan lokasi HP Android di peta."
         NSLocalNetworkUsageDescription: "Dipakai untuk terhubung ke server pemantauan di HP Android di jaringan yang sama."
         NSAppTransportSecurity:
-          NSAllowsLocalNetworking: true
+          # NSAllowsLocalNetworking ternyata tidak konsisten mengizinkan alamat IP mentah
+          # (100.x.x.x / 192.168.x.x) tanpa TLS di semua versi iOS. NSAllowsArbitraryLoads
+          # mematikan ATS sepenuhnya untuk app ini — aman di sini karena app ini memang
+          # hanya dipakai untuk menyambung ke server milik sendiri lewat Tailscale/LAN.
+          NSAllowsArbitraryLoads: true
     settings:
       base:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         PRODUCT_BUNDLE_IDENTIFIER: dev.gama.remotemonitorclient
         MARKETING_VERSION: "0.1"
-        CURRENT_PROJECT_VERSION: "1"
+        CURRENT_PROJECT_VERSION: "2"
         CODE_SIGNING_ALLOWED: NO
