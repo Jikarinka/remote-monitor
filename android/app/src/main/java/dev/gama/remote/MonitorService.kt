@@ -68,7 +68,7 @@ class MonitorService : LifecycleService() {
         fused.requestLocationUpdates(req, locationCallback, Looper.getMainLooper())
     }
 
-    override fun onStartCommand(intent: Intent, flags: Int, startId: Int): Int {
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         super.onStartCommand(intent, flags, startId)
         return START_STICKY
     }
@@ -80,8 +80,8 @@ class MonitorService : LifecycleService() {
         super.onDestroy()
     }
 
-    override fun onBind(intent: Intent): IBinder? {
-        super.onBind(intent)
+    override fun onBind(intent: Intent?): IBinder? {
+        super.onBind(intent ?: Intent())
         return null
     }
 
