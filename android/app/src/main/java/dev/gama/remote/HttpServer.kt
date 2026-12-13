@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 package dev.gama.remote
 
+import android.util.Log
 import fi.iki.elonen.NanoHTTPD
 import fi.iki.elonen.NanoWSD
 import java.io.ByteArrayInputStream
@@ -56,8 +57,10 @@ class HttpServer(
                     }
                     Thread.sleep(200) // ~5 fps, cukup untuk pemantauan dan hemat baterai/data
                 }
-            } catch (_: IOException) {
-                // klien memutus koneksi
+            } catch (t: Throwable) {
+                // Tangkap semua, bukan cuma IOException: thread ini terpisah dari thread utama,
+                // dan exception tak tertangani di thread mana pun bisa mematikan seluruh proses.
+                Log.e("HttpServer", "Stream MJPEG berhenti", t)
             } finally {
                 try { pipeOut.close() } catch (_: IOException) {}
             }
