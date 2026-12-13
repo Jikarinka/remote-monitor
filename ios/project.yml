@@ -13,6 +13,7 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_CFBundleDisplayName: Monitor
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         INFOPLIST_KEY_NSLocationWhenInUseUsageDescription: "Dipakai untuk menampilkan lokasi HP Android di peta."
         PRODUCT_BUNDLE_IDENTIFIER: dev.gama.remotemonitorclient
         MARKETING_VERSION: "0.1"
