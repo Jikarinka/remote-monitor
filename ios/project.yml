@@ -1,0 +1,20 @@
+name: RemoteMonitorClient
+options:
+  bundleIdPrefix: dev.gama
+  deploymentTarget:
+    iOS: "16.0"
+targets:
+  RemoteMonitorClient:
+    type: application
+    platform: iOS
+    sources: [Sources]
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_CFBundleDisplayName: Monitor
+        INFOPLIST_KEY_NSLocationWhenInUseUsageDescription: "Dipakai untuk menampilkan lokasi HP Android di peta."
+        PRODUCT_BUNDLE_IDENTIFIER: dev.gama.remotemonitorclient
+        MARKETING_VERSION: "0.1"
+        CURRENT_PROJECT_VERSION: "1"
+        CODE_SIGNING_ALLOWED: NO

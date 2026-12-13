@@ -1,0 +1,38 @@
+name: build-ios
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'ios/**'
+      - '.github/workflows/ios.yml'
+jobs:
+  build:
+    runs-on: macos-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install xcodegen
+      - working-directory: ios
+        run: xcodegen generate
+      - working-directory: ios
+        run: |
+          xcodebuild -project RemoteMonitorClient.xcodeproj -scheme RemoteMonitorClient \
+            -configuration Release -sdk iphoneos -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
+      - working-directory: ios
+        run: |
+          mkdir Payload
+          cp -R build/Build/Products/Release-iphoneos/RemoteMonitorClient.app Payload/
+          zip -r RemoteMonitorClient.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RemoteMonitorClient-ipa
+          path: ios/RemoteMonitorClient.ipa
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete ios-latest --yes --cleanup-tag || true
+          gh release create ios-latest ios/RemoteMonitorClient.ipa --title "RemoteMonitorClient iOS (latest)" \
+            --notes "IPA belum ditandatangani; tanda tangani lewat alat sideload Anda."
