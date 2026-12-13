@@ -2,120 +2,148 @@
 package dev.gama.remote
 
 import android.content.Context
-import android.graphics.ImageFormat
-import android.graphics.Rect
-import android.graphics.YuvImage
-import android.util.Log
+import android.os.Handler
+import android.os.Looper
 import androidx.camera.core.CameraSelector
-import androidx.camera.core.ImageAnalysis
+import androidx.camera.core.ImageCapture
+import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.ImageProxy
 import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.video.FileOutputOptions
+import androidx.camera.video.Quality
+import androidx.camera.video.QualitySelector
+import androidx.camera.video.Recorder
+import androidx.camera.video.Recording
+import androidx.camera.video.VideoCapture
+import androidx.camera.video.VideoRecordEvent
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleOwner
-import java.io.ByteArrayOutputStream
-import java.util.concurrent.atomic.AtomicReference
+import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /**
- * Menangkap frame kamera belakang dan menyimpan JPEG terbaru di memori.
- * Dipakai oleh server HTTP untuk live view (MJPEG) dan snapshot sekali tembak.
+ * Kontrol kamera "sekali pakai" (bukan live streaming terus-menerus): foto dan video diambil
+ * sesuai permintaan lewat HTTP, kamera dilepas lagi (unbind) setelah selesai supaya tidak
+ * membebani baterai/CPU HP Android saat tidak dipakai — sesuai permintaan: seperti app kamera
+ * pada umumnya (pilih depan/belakang, lalu foto atau rekam), bukan CCTV yang menyala terus.
+ *
+ * Dipanggil dari thread server HTTP (bukan main thread), sementara semua operasi CameraX WAJIB
+ * dijalankan di main thread. Karena itu tiap method di sini memblokir thread pemanggil lewat
+ * CountDownLatch sambil pekerjaan sesungguhnya dikerjakan di main thread via Handler — supaya
+ * pemanggil (HttpServer) tetap bisa menunggu hasilnya secara sinkron seperti kode biasa.
  */
-class CameraFrameProvider(private val ctx: Context) {
-    private val latest = AtomicReference<ByteArray?>(null)
-    private var cameraProvider: ProcessCameraProvider? = null
+class CameraFrameProvider(private val ctx: Context, private val owner: LifecycleOwner) {
+    private val main = Handler(Looper.getMainLooper())
+    @Volatile private var cameraProvider: ProcessCameraProvider? = null
+    @Volatile private var activeRecording: Recording? = null
 
-    fun latestJpeg(): ByteArray? = latest.get()
-
-    fun start(owner: LifecycleOwner, useFrontCamera: Boolean = false) {
-        val future = ProcessCameraProvider.getInstance(ctx)
-        future.addListener({
+    fun takePhoto(facing: Int, timeoutMs: Long = 10_000): ByteArray? {
+        val latch = CountDownLatch(1)
+        var result: ByteArray? = null
+        main.post {
             try {
-                val provider = future.get()
-                cameraProvider = provider
-                val analysis = ImageAnalysis.Builder()
-                    .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
-                    .build()
-                analysis.setAnalyzer(ContextCompat.getMainExecutor(ctx)) { image -> onFrame(image) }
-                val selector = if (useFrontCamera) CameraSelector.DEFAULT_FRONT_CAMERA
-                               else CameraSelector.DEFAULT_BACK_CAMERA
-                provider.unbindAll()
-                provider.bindToLifecycle(owner, selector, analysis)
-                DebugLog.log(ctx, "Camera", "bindToLifecycle sukses (front=$useFrontCamera)")
+                val future = ProcessCameraProvider.getInstance(ctx)
+                future.addListener({
+                    try {
+                        val provider = future.get()
+                        cameraProvider = provider
+                        val capture = ImageCapture.Builder().build()
+                        val selector = CameraSelector.Builder().requireLensFacing(facing).build()
+                        provider.unbindAll()
+                        provider.bindToLifecycle(owner, selector, capture)
+                        capture.takePicture(ContextCompat.getMainExecutor(ctx), object : ImageCapture.OnImageCapturedCallback() {
+                            override fun onCaptureSuccess(image: ImageProxy) {
+                                try {
+                                    val buffer = image.planes[0].buffer
+                                    val bytes = ByteArray(buffer.remaining())
+                                    buffer.get(bytes)
+                                    result = bytes
+                                } finally {
+                                    image.close()
+                                    provider.unbindAll() // lepas kamera lagi, tidak dibiarkan menyala
+                                    latch.countDown()
+                                }
+                            }
+                            override fun onError(exception: ImageCaptureException) {
+                                DebugLog.logThrowable(ctx, "Camera", exception)
+                                provider.unbindAll()
+                                latch.countDown()
+                            }
+                        })
+                    } catch (t: Throwable) {
+                        DebugLog.logThrowable(ctx, "Camera", t)
+                        latch.countDown()
+                    }
+                }, ContextCompat.getMainExecutor(ctx))
             } catch (t: Throwable) {
                 DebugLog.logThrowable(ctx, "Camera", t)
-            }
-        }, ContextCompat.getMainExecutor(ctx))
-    }
-
-    fun stop() {
-        cameraProvider?.unbindAll()
-    }
-
-    private fun onFrame(image: ImageProxy) {
-        try {
-            val jpeg = yuv420ToJpeg(image)
-            if (jpeg != null) latest.set(jpeg)
-        } catch (t: Throwable) {
-            // Sengaja menangkap SEMUA exception (bukan cuma IOException): ini callback dari
-            // thread kamera milik CameraX, dan exception tak tertangani di thread mana pun bisa
-            // mematikan seluruh proses app di Android. Lebih baik satu frame dilewati daripada
-            // seluruh service (notifikasi+lokasi) ikut mati gara-gara satu frame kamera gagal.
-            Log.e("CameraFrameProvider", "Gagal konversi frame, dilewati", t)
-        } finally {
-            image.close()
-        }
-    }
-
-    /**
-     * Konversi YUV_420_888 -> NV21 yang memperhitungkan rowStride & pixelStride tiap plane.
-     * Banyak perangkat (termasuk sejumlah HP Samsung) memberi padding di akhir baris atau
-     * menyisipkan byte U/V berselang-seling (pixelStride=2); mengabaikan ini menyebabkan ukuran
-     * array tidak cocok dan bisa membuat YuvImage/compressToJpeg melempar exception di tengah
-     * proses -> app force-close persis seperti yang terjadi.
-     */
-    private fun yuv420ToJpeg(image: ImageProxy): ByteArray? {
-        if (image.format != ImageFormat.YUV_420_888) return null
-        val width = image.width
-        val height = image.height
-        val nv21 = ByteArray(width * height * 3 / 2)
-        var pos = 0
-
-        val yPlane = image.planes[0]
-        val yBuffer = yPlane.buffer
-        if (yPlane.pixelStride == 1 && yPlane.rowStride == width) {
-            yBuffer.get(nv21, 0, width * height)
-            pos = width * height
-        } else {
-            val row = ByteArray(yPlane.rowStride)
-            for (r in 0 until height) {
-                val readSize = minOf(yPlane.rowStride, yBuffer.remaining())
-                yBuffer.get(row, 0, readSize)
-                for (c in 0 until width) nv21[pos++] = row[c * yPlane.pixelStride]
+                latch.countDown()
             }
         }
+        latch.await(timeoutMs, TimeUnit.MILLISECONDS)
+        return result
+    }
 
-        val uPlane = image.planes[1]
-        val vPlane = image.planes[2]
-        val uBuffer = uPlane.buffer
-        val vBuffer = vPlane.buffer
-        val chromaHeight = height / 2
-        val chromaWidth = width / 2
-        val uRow = ByteArray(uPlane.rowStride)
-        val vRow = ByteArray(vPlane.rowStride)
-        for (r in 0 until chromaHeight) {
-            val uReadSize = minOf(uPlane.rowStride, uBuffer.remaining())
-            uBuffer.get(uRow, 0, uReadSize)
-            val vReadSize = minOf(vPlane.rowStride, vBuffer.remaining())
-            vBuffer.get(vRow, 0, vReadSize)
-            for (c in 0 until chromaWidth) {
-                // Urutan NV21 adalah V lalu U.
-                nv21[pos++] = vRow[c * vPlane.pixelStride]
-                nv21[pos++] = uRow[c * uPlane.pixelStride]
+    fun startVideo(facing: Int, outputFile: File, timeoutMs: Long = 10_000): Boolean {
+        val latch = CountDownLatch(1)
+        var started = false
+        main.post {
+            try {
+                val future = ProcessCameraProvider.getInstance(ctx)
+                future.addListener({
+                    try {
+                        val provider = future.get()
+                        cameraProvider = provider
+                        val recorder = Recorder.Builder()
+                            .setQualitySelector(QualitySelector.from(Quality.SD))
+                            .build()
+                        val videoCapture = VideoCapture.withOutput(recorder)
+                        val selector = CameraSelector.Builder().requireLensFacing(facing).build()
+                        provider.unbindAll()
+                        provider.bindToLifecycle(owner, selector, videoCapture)
+                        val outputOptions = FileOutputOptions.Builder(outputFile).build()
+                        activeRecording = videoCapture.output
+                            .prepareRecording(ctx, outputOptions)
+                            .start(ContextCompat.getMainExecutor(ctx)) { event ->
+                                when (event) {
+                                    is VideoRecordEvent.Start -> DebugLog.log(ctx, "Camera", "Rekam video dimulai")
+                                    is VideoRecordEvent.Finalize -> DebugLog.log(
+                                        ctx, "Camera", "Rekam video selesai, error=${event.hasError()}"
+                                    )
+                                    else -> {}
+                                }
+                            }
+                        started = true
+                    } catch (t: Throwable) {
+                        DebugLog.logThrowable(ctx, "Camera", t)
+                    } finally {
+                        latch.countDown()
+                    }
+                }, ContextCompat.getMainExecutor(ctx))
+            } catch (t: Throwable) {
+                DebugLog.logThrowable(ctx, "Camera", t)
+                latch.countDown()
             }
         }
+        latch.await(timeoutMs, TimeUnit.MILLISECONDS)
+        return started
+    }
 
-        val yuvImage = YuvImage(nv21, ImageFormat.NV21, width, height, null)
-        val out = ByteArrayOutputStream()
-        yuvImage.compressToJpeg(Rect(0, 0, width, height), 70, out)
-        return out.toByteArray()
+    fun stopVideo(timeoutMs: Long = 5_000): Boolean {
+        val latch = CountDownLatch(1)
+        main.post {
+            try {
+                activeRecording?.stop()
+                activeRecording = null
+                cameraProvider?.unbindAll() // lepas kamera lagi setelah rekam selesai
+            } catch (t: Throwable) {
+                DebugLog.logThrowable(ctx, "Camera", t)
+            } finally {
+                latch.countDown()
+            }
+        }
+        latch.await(timeoutMs, TimeUnit.MILLISECONDS)
+        return true
     }
 }

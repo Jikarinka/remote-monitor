@@ -13,6 +13,7 @@ import androidx.core.app.NotificationCompat
 import androidx.lifecycle.LifecycleService
 import com.google.android.gms.location.*
 import org.json.JSONObject
+import java.io.File
 
 /**
  * Service latar belakang yang tidak pernah tidur selama diizinkan OS: menjalankan server HTTP
@@ -45,10 +46,11 @@ class MonitorService : LifecycleService() {
         DebugLog.log(this, "MonitorService", "onCreate")
         startForeground(NOTIF_ID, buildNotification())
 
-        camera = CameraFrameProvider(this).also { it.start(this) }
+        camera = CameraFrameProvider(this, this) // kamera TIDAK auto-start; baru dipakai saat diminta
 
         val token = Prefs.token(this)
-        server = HttpServer(Prefs.PORT, token, camera!!) { lastLocationJson }
+        val videoFile = File(filesDir, "latest_video.mp4")
+        server = HttpServer(Prefs.PORT, token, camera!!, videoFile) { lastLocationJson }
         try {
             server?.start(NanoHTTPDTimeoutMs, false)
             DebugLog.log(this, "MonitorService", "Server HTTP jalan di port ${Prefs.PORT}")
@@ -94,7 +96,6 @@ class MonitorService : LifecycleService() {
     override fun onDestroy() {
         DebugLog.log(this, "MonitorService", "onDestroy (service dihentikan)")
         server?.stop()
-        camera?.stop()
         if (::fused.isInitialized) fused.removeLocationUpdates(locationCallback)
         super.onDestroy()
     }

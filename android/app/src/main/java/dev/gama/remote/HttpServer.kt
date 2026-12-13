@@ -5,22 +5,29 @@ import android.util.Log
 import fi.iki.elonen.NanoHTTPD
 import fi.iki.elonen.NanoWSD
 import java.io.ByteArrayInputStream
+import java.io.File
+import java.io.FileInputStream
 import java.io.IOException
+import androidx.camera.core.CameraSelector
 
 /**
- * Server lokal di HP Android: menyajikan snapshot/live kamera (MJPEG), lokasi terakhir,
- * dan event real-time (notifikasi + lokasi) lewat WebSocket. Semua endpoint butuh
- * ?token=... yang cocok dengan token yang ditampilkan di layar MainActivity.
+ * Server lokal di HP Android: foto/video kamera sesuai permintaan (bukan live streaming terus-
+ * menerus), lokasi terakhir, dan event real-time (notifikasi + lokasi) lewat WebSocket. Semua
+ * endpoint butuh ?token=... yang cocok dengan token yang ditampilkan di layar MainActivity.
  */
 class HttpServer(
     port: Int,
     private val token: String,
     private val camera: CameraFrameProvider,
+    private val videoFile: File,
     private val lastLocation: () -> String?
 ) : NanoWSD(port) {
 
     private fun tokenOk(session: IHTTPSession): Boolean =
         session.parms["token"] == token
+
+    private fun parseFacing(value: String?): Int =
+        if (value == "front") CameraSelector.LENS_FACING_FRONT else CameraSelector.LENS_FACING_BACK
 
     override fun serveHttp(session: IHTTPSession): Response {
         val uri = session.uri
@@ -29,47 +36,34 @@ class HttpServer(
         }
         return when (uri) {
             "/health" -> newFixedLengthResponse("ok")
-            "/camera/snapshot.jpg" -> {
-                val jpg = camera.latestJpeg()
-                if (jpg == null) newFixedLengthResponse(Response.Status.SERVICE_UNAVAILABLE, "text/plain", "belum ada frame")
+            "/camera/photo" -> {
+                val facing = parseFacing(session.parms["facing"])
+                val jpg = camera.takePhoto(facing)
+                if (jpg == null) newFixedLengthResponse(Response.Status.INTERNAL_ERROR, "text/plain", "gagal ambil foto")
                 else newFixedLengthResponse(Response.Status.OK, "image/jpeg", ByteArrayInputStream(jpg), jpg.size.toLong())
             }
-            "/camera/mjpeg" -> mjpegResponse()
+            "/camera/video/start" -> {
+                val facing = parseFacing(session.parms["facing"])
+                val ok = camera.startVideo(facing, videoFile)
+                newFixedLengthResponse(
+                    Response.Status.OK, "application/json",
+                    "{\"status\":\"${if (ok) "recording" else "error"}\"}"
+                )
+            }
+            "/camera/video/stop" -> {
+                camera.stopVideo()
+                newFixedLengthResponse(Response.Status.OK, "application/json", "{\"status\":\"stopped\"}")
+            }
+            "/camera/video/latest.mp4" -> {
+                if (!videoFile.exists() || videoFile.length() == 0L) {
+                    newFixedLengthResponse(Response.Status.NOT_FOUND, "text/plain", "belum ada video")
+                } else {
+                    newFixedLengthResponse(Response.Status.OK, "video/mp4", FileInputStream(videoFile), videoFile.length())
+                }
+            }
             "/location" -> newFixedLengthResponse(Response.Status.OK, "application/json", lastLocation() ?: "{}")
             else -> super.serveHttp(session)
         }
-    }
-
-    private fun mjpegResponse(): Response {
-        val boundary = "remotemonitorframe"
-        val pipeIn = java.io.PipedInputStream(1 shl 20)
-        val pipeOut = java.io.PipedOutputStream(pipeIn)
-        val thread = Thread {
-            try {
-                while (!Thread.currentThread().isInterrupted) {
-                    val jpg = camera.latestJpeg()
-                    if (jpg != null) {
-                        val header = "--$boundary\r\nContent-Type: image/jpeg\r\nContent-Length: ${jpg.size}\r\n\r\n"
-                        pipeOut.write(header.toByteArray())
-                        pipeOut.write(jpg)
-                        pipeOut.write("\r\n".toByteArray())
-                        pipeOut.flush()
-                    }
-                    Thread.sleep(200) // ~5 fps, cukup untuk pemantauan dan hemat baterai/data
-                }
-            } catch (t: Throwable) {
-                // Tangkap semua, bukan cuma IOException: thread ini terpisah dari thread utama,
-                // dan exception tak tertangani di thread mana pun bisa mematikan seluruh proses.
-                Log.e("HttpServer", "Stream MJPEG berhenti", t)
-            } finally {
-                try { pipeOut.close() } catch (_: IOException) {}
-            }
-        }
-        thread.isDaemon = true
-        thread.start()
-        val resp = newChunkedResponse(Response.Status.OK, "multipart/x-mixed-replace; boundary=$boundary", pipeIn)
-        resp.addHeader("Cache-Control", "no-store")
-        return resp
     }
 
     override fun openWebSocket(handshake: IHTTPSession): WebSocket {
