@@ -16,26 +16,46 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+
       - name: Build debug APK
         working-directory: android
-        env:
-          ANDROID_SDK_ROOT: ${{ env.ANDROID_HOME }}
         run: |
-          # ubuntu-latest sudah menyertakan Android SDK (platform-tools, build-tools,
-          # platform 34) lewat $ANDROID_HOME; tidak perlu action setup-android lagi.
           echo "sdk.dir=$ANDROID_HOME" > local.properties
           gradle wrapper --gradle-version 8.7
-          ./gradlew assembleDebug --no-daemon --stacktrace
+          set +e
+          ./gradlew assembleDebug --no-daemon --stacktrace > build.log 2>&1
+          echo "GRADLE_EXIT=$?" >> "$GITHUB_ENV"
+          exit 0
+
+      - name: Publish build log (selalu, untuk debugging)
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete android-debug-log --yes --cleanup-tag || true
+          gh release create android-debug-log android/build.log \
+            --title "Android build log (debug)" \
+            --notes "Log build terakhir, otomatis diperbarui tiap run."
+
       - name: Rename APK
+        if: env.GRADLE_EXIT == '0'
         run: cp android/app/build/outputs/apk/debug/app-debug.apk RemoteMonitor.apk
+
       - uses: actions/upload-artifact@v4
+        if: env.GRADLE_EXIT == '0'
         with:
           name: RemoteMonitor-apk
           path: RemoteMonitor.apk
+
       - name: Publish release
+        if: env.GRADLE_EXIT == '0'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release delete android-latest --yes --cleanup-tag || true
           gh release create android-latest RemoteMonitor.apk --title "RemoteMonitor Android (latest)" \
             --notes "APK debug belum ditandatangani untuk Play Store; pasang langsung sebagai sideload."
+
+      - name: Gagalkan job kalau gradle gagal
+        if: env.GRADLE_EXIT != '0'
+        run: exit 1
