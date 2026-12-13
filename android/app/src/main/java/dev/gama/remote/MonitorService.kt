@@ -13,12 +13,11 @@ import androidx.core.app.NotificationCompat
 import androidx.lifecycle.LifecycleService
 import com.google.android.gms.location.*
 import org.json.JSONObject
-import java.io.File
 
 /**
  * Service latar belakang yang tidak pernah tidur selama diizinkan OS: menjalankan server HTTP
- * lokal (kamera + lokasi + event), memperbarui lokasi berkala, dan tetap hidup lewat notifikasi
- * foreground (wajib dari Android 8+) serta BootReceiver (hidup lagi setelah restart HP).
+ * lokal (kamera on-demand + lokasi + event), memperbarui lokasi berkala, dan tetap hidup lewat
+ * notifikasi foreground (wajib dari Android 8+) serta BootReceiver (hidup lagi setelah restart).
  */
 class MonitorService : LifecycleService() {
 
@@ -46,11 +45,13 @@ class MonitorService : LifecycleService() {
         DebugLog.log(this, "MonitorService", "onCreate")
         startForeground(NOTIF_ID, buildNotification())
 
-        camera = CameraFrameProvider(this, this) // kamera TIDAK auto-start; baru dipakai saat diminta
+        // Kamera TIDAK dinyalakan di sini — hanya disiapkan (attach lifecycle owner). Kamera
+        // baru benar-benar aktif saat ada permintaan foto/video lewat HTTP, lalu mati lagi
+        // setelah selesai. Ini yang membuat service ini ringan dipakai sepanjang hari.
+        camera = CameraFrameProvider(this).also { it.attach(this) }
 
         val token = Prefs.token(this)
-        val videoFile = File(filesDir, "latest_video.mp4")
-        server = HttpServer(Prefs.PORT, token, camera!!, videoFile) { lastLocationJson }
+        server = HttpServer(Prefs.PORT, token, camera!!) { lastLocationJson }
         try {
             server?.start(NanoHTTPDTimeoutMs, false)
             DebugLog.log(this, "MonitorService", "Server HTTP jalan di port ${Prefs.PORT}")

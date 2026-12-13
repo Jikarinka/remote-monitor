@@ -4,14 +4,13 @@ package dev.gama.remote
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.ImageProxy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.video.FileOutputOptions
-import androidx.camera.video.Quality
-import androidx.camera.video.QualitySelector
 import androidx.camera.video.Recorder
 import androidx.camera.video.Recording
 import androidx.camera.video.VideoCapture
@@ -23,59 +22,67 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 /**
- * Kontrol kamera "sekali pakai" (bukan live streaming terus-menerus): foto dan video diambil
- * sesuai permintaan lewat HTTP, kamera dilepas lagi (unbind) setelah selesai supaya tidak
- * membebani baterai/CPU HP Android saat tidak dipakai — sesuai permintaan: seperti app kamera
- * pada umumnya (pilih depan/belakang, lalu foto atau rekam), bukan CCTV yang menyala terus.
+ * Kamera dipakai SESUAI PERMINTAAN SAJA (foto sekali jepret, atau video berdurasi pendek),
+ * bukan streaming terus-menerus. Kamera baru dinyalakan saat ada permintaan dari iPhone, lalu
+ * dimatikan lagi begitu selesai — supaya tidak membebani baterai/CPU HP Android saat tidak
+ * sedang dipakai.
  *
- * Dipanggil dari thread server HTTP (bukan main thread), sementara semua operasi CameraX WAJIB
- * dijalankan di main thread. Karena itu tiap method di sini memblokir thread pemanggil lewat
- * CountDownLatch sambil pekerjaan sesungguhnya dikerjakan di main thread via Handler — supaya
- * pemanggil (HttpServer) tetap bisa menunggu hasilnya secara sinkron seperti kode biasa.
+ * Semua pemanggilan CameraX (bind/unbind/capture) WAJIB terjadi di main thread, tapi fungsi di
+ * sini dipanggil dari thread server HTTP. Karena itu kerja sebenarnya dikirim ke main thread
+ * lewat Handler, dan thread pemanggil menunggu hasilnya lewat CountDownLatch (dengan timeout,
+ * supaya server tidak macet selamanya kalau kamera gagal).
  */
-class CameraFrameProvider(private val ctx: Context, private val owner: LifecycleOwner) {
-    private val main = Handler(Looper.getMainLooper())
-    @Volatile private var cameraProvider: ProcessCameraProvider? = null
-    @Volatile private var activeRecording: Recording? = null
+class CameraFrameProvider(private val ctx: Context) {
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var owner: LifecycleOwner? = null
 
-    fun takePhoto(facing: Int, timeoutMs: Long = 10_000): ByteArray? {
+    fun attach(owner: LifecycleOwner) {
+        this.owner = owner
+    }
+
+    /** Ambil satu foto. useFrontCamera=true pakai kamera depan, false pakai kamera belakang. */
+    fun takePhoto(useFrontCamera: Boolean, timeoutMs: Long = 10_000): ByteArray? {
         val latch = CountDownLatch(1)
         var result: ByteArray? = null
-        main.post {
+        mainHandler.post {
+            val owner = this.owner
+            if (owner == null) {
+                DebugLog.log(ctx, "Camera", "takePhoto gagal: owner belum di-attach")
+                latch.countDown()
+                return@post
+            }
             try {
-                val future = ProcessCameraProvider.getInstance(ctx)
-                future.addListener({
-                    try {
-                        val provider = future.get()
-                        cameraProvider = provider
-                        val capture = ImageCapture.Builder().build()
-                        val selector = CameraSelector.Builder().requireLensFacing(facing).build()
+                val provider = ProcessCameraProvider.getInstance(ctx).get()
+                val capture = ImageCapture.Builder()
+                    .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
+                    .build()
+                val selector = if (useFrontCamera) CameraSelector.DEFAULT_FRONT_CAMERA
+                               else CameraSelector.DEFAULT_BACK_CAMERA
+                provider.unbindAll()
+                provider.bindToLifecycle(owner, selector, capture)
+                capture.takePicture(ContextCompat.getMainExecutor(ctx), object : ImageCapture.OnImageCapturedCallback() {
+                    override fun onCaptureSuccess(image: ImageProxy) {
+                        try {
+                            // Output default ImageCapture sudah JPEG, bukan YUV mentah — tidak
+                            // perlu konversi rumit seperti versi streaming sebelumnya.
+                            val buf = image.planes[0].buffer
+                            val bytes = ByteArray(buf.remaining())
+                            buf.get(bytes)
+                            result = bytes
+                            DebugLog.log(ctx, "Camera", "Foto sukses, ${bytes.size} byte, front=$useFrontCamera")
+                        } finally {
+                            image.close()
+                            provider.unbindAll()
+                            latch.countDown()
+                        }
+                    }
+
+                    override fun onError(exc: ImageCaptureException) {
+                        DebugLog.logThrowable(ctx, "Camera", exc)
                         provider.unbindAll()
-                        provider.bindToLifecycle(owner, selector, capture)
-                        capture.takePicture(ContextCompat.getMainExecutor(ctx), object : ImageCapture.OnImageCapturedCallback() {
-                            override fun onCaptureSuccess(image: ImageProxy) {
-                                try {
-                                    val buffer = image.planes[0].buffer
-                                    val bytes = ByteArray(buffer.remaining())
-                                    buffer.get(bytes)
-                                    result = bytes
-                                } finally {
-                                    image.close()
-                                    provider.unbindAll() // lepas kamera lagi, tidak dibiarkan menyala
-                                    latch.countDown()
-                                }
-                            }
-                            override fun onError(exception: ImageCaptureException) {
-                                DebugLog.logThrowable(ctx, "Camera", exception)
-                                provider.unbindAll()
-                                latch.countDown()
-                            }
-                        })
-                    } catch (t: Throwable) {
-                        DebugLog.logThrowable(ctx, "Camera", t)
                         latch.countDown()
                     }
-                }, ContextCompat.getMainExecutor(ctx))
+                })
             } catch (t: Throwable) {
                 DebugLog.logThrowable(ctx, "Camera", t)
                 latch.countDown()
@@ -85,65 +92,50 @@ class CameraFrameProvider(private val ctx: Context, private val owner: Lifecycle
         return result
     }
 
-    fun startVideo(facing: Int, outputFile: File, timeoutMs: Long = 10_000): Boolean {
+    /** Rekam video selama [seconds] detik (dibatasi 1..30), tanpa audio. Return file mp4 atau null kalau gagal. */
+    fun recordVideo(useFrontCamera: Boolean, seconds: Int, timeoutMs: Long = 40_000): File? {
+        val clamped = seconds.coerceIn(1, 30)
         val latch = CountDownLatch(1)
-        var started = false
-        main.post {
-            try {
-                val future = ProcessCameraProvider.getInstance(ctx)
-                future.addListener({
-                    try {
-                        val provider = future.get()
-                        cameraProvider = provider
-                        val recorder = Recorder.Builder()
-                            .setQualitySelector(QualitySelector.from(Quality.SD))
-                            .build()
-                        val videoCapture = VideoCapture.withOutput(recorder)
-                        val selector = CameraSelector.Builder().requireLensFacing(facing).build()
-                        provider.unbindAll()
-                        provider.bindToLifecycle(owner, selector, videoCapture)
-                        val outputOptions = FileOutputOptions.Builder(outputFile).build()
-                        activeRecording = videoCapture.output
-                            .prepareRecording(ctx, outputOptions)
-                            .start(ContextCompat.getMainExecutor(ctx)) { event ->
-                                when (event) {
-                                    is VideoRecordEvent.Start -> DebugLog.log(ctx, "Camera", "Rekam video dimulai")
-                                    is VideoRecordEvent.Finalize -> DebugLog.log(
-                                        ctx, "Camera", "Rekam video selesai, error=${event.hasError()}"
-                                    )
-                                    else -> {}
-                                }
-                            }
-                        started = true
-                    } catch (t: Throwable) {
-                        DebugLog.logThrowable(ctx, "Camera", t)
-                    } finally {
-                        latch.countDown()
-                    }
-                }, ContextCompat.getMainExecutor(ctx))
-            } catch (t: Throwable) {
-                DebugLog.logThrowable(ctx, "Camera", t)
+        var resultFile: File? = null
+        mainHandler.post {
+            val owner = this.owner
+            if (owner == null) {
+                DebugLog.log(ctx, "Camera", "recordVideo gagal: owner belum di-attach")
                 latch.countDown()
+                return@post
             }
-        }
-        latch.await(timeoutMs, TimeUnit.MILLISECONDS)
-        return started
-    }
+            try {
+                val provider = ProcessCameraProvider.getInstance(ctx).get()
+                val recorder = Recorder.Builder().build()
+                val videoCapture = VideoCapture.withOutput(recorder)
+                val selector = if (useFrontCamera) CameraSelector.DEFAULT_FRONT_CAMERA
+                               else CameraSelector.DEFAULT_BACK_CAMERA
+                provider.unbindAll()
+                provider.bindToLifecycle(owner, selector, videoCapture)
 
-    fun stopVideo(timeoutMs: Long = 5_000): Boolean {
-        val latch = CountDownLatch(1)
-        main.post {
-            try {
-                activeRecording?.stop()
-                activeRecording = null
-                cameraProvider?.unbindAll() // lepas kamera lagi setelah rekam selesai
+                val outFile = File(ctx.cacheDir, "capture_${System.currentTimeMillis()}.mp4")
+                val options = FileOutputOptions.Builder(outFile).build()
+                var recording: Recording? = null
+                recording = videoCapture.output.prepareRecording(ctx, options)
+                    .start(ContextCompat.getMainExecutor(ctx)) { event ->
+                        if (event is VideoRecordEvent.Finalize) {
+                            if (!event.hasError()) {
+                                resultFile = outFile
+                                DebugLog.log(ctx, "Camera", "Video sukses, ${outFile.length()} byte, ${clamped}s, front=$useFrontCamera")
+                            } else {
+                                DebugLog.log(ctx, "Camera", "Video gagal, errorCode=${event.error}")
+                            }
+                            provider.unbindAll()
+                            latch.countDown()
+                        }
+                    }
+                mainHandler.postDelayed({ recording?.stop() }, clamped * 1000L)
             } catch (t: Throwable) {
                 DebugLog.logThrowable(ctx, "Camera", t)
-            } finally {
                 latch.countDown()
             }
         }
         latch.await(timeoutMs, TimeUnit.MILLISECONDS)
-        return true
+        return resultFile
     }
 }

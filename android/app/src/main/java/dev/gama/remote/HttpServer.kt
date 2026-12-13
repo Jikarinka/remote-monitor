@@ -5,29 +5,27 @@ import android.util.Log
 import fi.iki.elonen.NanoHTTPD
 import fi.iki.elonen.NanoWSD
 import java.io.ByteArrayInputStream
-import java.io.File
 import java.io.FileInputStream
 import java.io.IOException
-import androidx.camera.core.CameraSelector
 
 /**
- * Server lokal di HP Android: foto/video kamera sesuai permintaan (bukan live streaming terus-
- * menerus), lokasi terakhir, dan event real-time (notifikasi + lokasi) lewat WebSocket. Semua
- * endpoint butuh ?token=... yang cocok dengan token yang ditampilkan di layar MainActivity.
+ * Server lokal di HP Android. Kamera bersifat SESUAI PERMINTAAN (bukan live stream terus-
+ * menerus) supaya tidak membebani baterai: setiap panggilan /camera/photo atau /camera/video
+ * menyalakan kamera sebentar, mengambil hasil, lalu mematikannya lagi. Semua endpoint butuh
+ * ?token=... yang cocok dengan token yang ditampilkan di layar MainActivity.
  */
 class HttpServer(
     port: Int,
     private val token: String,
     private val camera: CameraFrameProvider,
-    private val videoFile: File,
     private val lastLocation: () -> String?
 ) : NanoWSD(port) {
 
     private fun tokenOk(session: IHTTPSession): Boolean =
         session.parms["token"] == token
 
-    private fun parseFacing(value: String?): Int =
-        if (value == "front") CameraSelector.LENS_FACING_FRONT else CameraSelector.LENS_FACING_BACK
+    private fun useFrontCamera(session: IHTTPSession): Boolean =
+        session.parms["camera"]?.lowercase() == "front"
 
     override fun serveHttp(session: IHTTPSession): Response {
         val uri = session.uri
@@ -36,33 +34,31 @@ class HttpServer(
         }
         return when (uri) {
             "/health" -> newFixedLengthResponse("ok")
-            "/camera/photo" -> {
-                val facing = parseFacing(session.parms["facing"])
-                val jpg = camera.takePhoto(facing)
-                if (jpg == null) newFixedLengthResponse(Response.Status.INTERNAL_ERROR, "text/plain", "gagal ambil foto")
-                else newFixedLengthResponse(Response.Status.OK, "image/jpeg", ByteArrayInputStream(jpg), jpg.size.toLong())
-            }
-            "/camera/video/start" -> {
-                val facing = parseFacing(session.parms["facing"])
-                val ok = camera.startVideo(facing, videoFile)
-                newFixedLengthResponse(
-                    Response.Status.OK, "application/json",
-                    "{\"status\":\"${if (ok) "recording" else "error"}\"}"
-                )
-            }
-            "/camera/video/stop" -> {
-                camera.stopVideo()
-                newFixedLengthResponse(Response.Status.OK, "application/json", "{\"status\":\"stopped\"}")
-            }
-            "/camera/video/latest.mp4" -> {
-                if (!videoFile.exists() || videoFile.length() == 0L) {
-                    newFixedLengthResponse(Response.Status.NOT_FOUND, "text/plain", "belum ada video")
-                } else {
-                    newFixedLengthResponse(Response.Status.OK, "video/mp4", FileInputStream(videoFile), videoFile.length())
-                }
-            }
+            "/camera/photo" -> servePhoto(session)
+            "/camera/video" -> serveVideo(session)
             "/location" -> newFixedLengthResponse(Response.Status.OK, "application/json", lastLocation() ?: "{}")
             else -> super.serveHttp(session)
+        }
+    }
+
+    private fun servePhoto(session: IHTTPSession): Response {
+        val jpg = camera.takePhoto(useFrontCamera(session))
+        return if (jpg == null) {
+            newFixedLengthResponse(Response.Status.SERVICE_UNAVAILABLE, "text/plain", "gagal ambil foto, lihat log diagnostik")
+        } else {
+            newFixedLengthResponse(Response.Status.OK, "image/jpeg", ByteArrayInputStream(jpg), jpg.size.toLong())
+        }
+    }
+
+    private fun serveVideo(session: IHTTPSession): Response {
+        val seconds = session.parms["seconds"]?.toIntOrNull() ?: 5
+        val file = camera.recordVideo(useFrontCamera(session), seconds)
+        return if (file == null || !file.exists()) {
+            newFixedLengthResponse(Response.Status.SERVICE_UNAVAILABLE, "text/plain", "gagal rekam video, lihat log diagnostik")
+        } else {
+            val resp = newFixedLengthResponse(Response.Status.OK, "video/mp4", FileInputStream(file), file.length())
+            resp.addHeader("Cache-Control", "no-store")
+            resp
         }
     }
 

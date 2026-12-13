@@ -7,6 +7,20 @@ android {
     namespace = "dev.gama.remote"
     compileSdk = 34
 
+    signingConfigs {
+        getByName("debug") {
+            // Dipakai keystore TETAP yang dikomit ke repo (android/debug.keystore), bukan
+            // keystore debug acak yang dibuat ulang tiap mesin CI. Kalau signature berubah
+            // tiap build, Android menganggap app "berbeda" dan mencabut izin spesial seperti
+            // Notification Access setiap kali dipasang ulang — itu salah satu penyebab
+            // notifikasi "hilang lagi" padahal kodenya tidak berubah.
+            storeFile = file("../debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
+    }
+
     defaultConfig {
         applicationId = "dev.gama.remote"
         minSdk = 26
@@ -15,6 +29,9 @@ android {
         versionName = "0.1"
     }
     buildTypes {
+        debug {
+            signingConfig = signingConfigs.getByName("debug")
+        }
         release {
             isMinifyEnabled = false
         }
@@ -34,6 +51,8 @@ dependencies {
     implementation("androidx.camera:camera-core:1.3.4")
     implementation("androidx.camera:camera-camera2:1.3.4")
     implementation("androidx.camera:camera-lifecycle:1.3.4")
+    implementation("androidx.camera:camera-video:1.3.4")
+    implementation("androidx.camera:camera-video:1.3.4")
     implementation("androidx.camera:camera-video:1.3.4")
     implementation("com.google.android.gms:play-services-location:21.3.0")
     implementation("androidx.lifecycle:lifecycle-service:2.8.4")

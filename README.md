@@ -21,7 +21,9 @@ transportnya lewat [Tailscale](https://tailscale.com) (mesh VPN gratis) — tida
 pihak ketiga yang menyimpan video, notifikasi, atau lokasi Anda.
 
 Dipakai untuk:
-- **Kamera HP lama jadi CCTV** — live view MJPEG dari kamera belakang.
+- **Kamera jarak jauh** — pilih kamera depan/belakang, ambil foto atau rekam video pendek sesuai
+  kebutuhan. Kamera cuma menyala sebentar saat dipakai, bukan live streaming terus-menerus,
+  supaya tidak membebani baterai HP Android.
 - **Koordinasi notifikasi WhatsApp** lintas 2 HP tanpa buka HP Android secara fisik.
 - **Lacak HP Android sendiri** (lokasi real-time) kalau tertinggal atau hilang.
 
