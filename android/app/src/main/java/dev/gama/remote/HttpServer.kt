@@ -16,6 +16,7 @@ import java.io.IOException
  */
 class HttpServer(
     port: Int,
+    private val ctx: android.content.Context,
     private val token: String,
     private val camera: CameraFrameProvider,
     private val lastLocation: () -> String?
@@ -29,6 +30,9 @@ class HttpServer(
 
     override fun serveHttp(session: IHTTPSession): Response {
         val uri = session.uri
+        if (uri.startsWith("/camera")) {
+            DebugLog.log(ctx, "HttpServer", "Request masuk: $uri parms=${session.parms}")
+        }
         if (!tokenOk(session)) {
             return newFixedLengthResponse(Response.Status.FORBIDDEN, "text/plain", "token salah")
         }
@@ -37,12 +41,19 @@ class HttpServer(
             "/camera/photo" -> servePhoto(session)
             "/camera/video" -> serveVideo(session)
             "/location" -> newFixedLengthResponse(Response.Status.OK, "application/json", lastLocation() ?: "{}")
-            else -> super.serveHttp(session)
+            else -> {
+                if (uri.startsWith("/camera")) {
+                    DebugLog.log(ctx, "HttpServer", "URI tidak cocok di router: '$uri' -> 404")
+                }
+                super.serveHttp(session)
+            }
         }
     }
 
     private fun servePhoto(session: IHTTPSession): Response {
-        val jpg = camera.takePhoto(useFrontCamera(session))
+        val front = useFrontCamera(session)
+        DebugLog.log(ctx, "HttpServer", "servePhoto: raw camera param = '${session.parms["camera"]}' -> useFrontCamera=$front")
+        val jpg = camera.takePhoto(front)
         return if (jpg == null) {
             newFixedLengthResponse(Response.Status.SERVICE_UNAVAILABLE, "text/plain", "gagal ambil foto, lihat log diagnostik")
         } else {
@@ -51,11 +62,15 @@ class HttpServer(
     }
 
     private fun serveVideo(session: IHTTPSession): Response {
+        val front = useFrontCamera(session)
         val seconds = session.parms["seconds"]?.toIntOrNull() ?: 5
-        val file = camera.recordVideo(useFrontCamera(session), seconds)
+        DebugLog.log(ctx, "HttpServer", "serveVideo: raw camera param = '${session.parms["camera"]}' -> useFrontCamera=$front, seconds=$seconds")
+        val file = camera.recordVideo(front, seconds)
         return if (file == null || !file.exists()) {
+            DebugLog.log(ctx, "HttpServer", "serveVideo: file null/tidak ada -> 503")
             newFixedLengthResponse(Response.Status.SERVICE_UNAVAILABLE, "text/plain", "gagal rekam video, lihat log diagnostik")
         } else {
+            DebugLog.log(ctx, "HttpServer", "serveVideo: mengirim file ${file.length()} byte")
             val resp = newFixedLengthResponse(Response.Status.OK, "video/mp4", FileInputStream(file), file.length())
             resp.addHeader("Cache-Control", "no-store")
             resp

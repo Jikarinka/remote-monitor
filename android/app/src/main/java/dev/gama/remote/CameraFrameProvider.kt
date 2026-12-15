@@ -42,6 +42,7 @@ class CameraFrameProvider(private val ctx: Context) {
 
     /** Ambil satu foto. useFrontCamera=true pakai kamera depan, false pakai kamera belakang. */
     fun takePhoto(useFrontCamera: Boolean, timeoutMs: Long = 10_000): ByteArray? {
+        DebugLog.log(ctx, "Camera", "takePhoto DIPANGGIL dengan useFrontCamera=$useFrontCamera")
         val latch = CountDownLatch(1)
         var result: ByteArray? = null
         mainHandler.post {
@@ -94,6 +95,7 @@ class CameraFrameProvider(private val ctx: Context) {
 
     /** Rekam video selama [seconds] detik (dibatasi 1..30), tanpa audio. Return file mp4 atau null kalau gagal. */
     fun recordVideo(useFrontCamera: Boolean, seconds: Int, timeoutMs: Long = 40_000): File? {
+        DebugLog.log(ctx, "Camera", "recordVideo DIPANGGIL dengan useFrontCamera=$useFrontCamera, seconds=$seconds")
         val clamped = seconds.coerceIn(1, 30)
         val latch = CountDownLatch(1)
         var resultFile: File? = null

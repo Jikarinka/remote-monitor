@@ -51,7 +51,7 @@ class MonitorService : LifecycleService() {
         camera = CameraFrameProvider(this).also { it.attach(this) }
 
         val token = Prefs.token(this)
-        server = HttpServer(Prefs.PORT, token, camera!!) { lastLocationJson }
+        server = HttpServer(Prefs.PORT, this, token, camera!!) { lastLocationJson }
         try {
             server?.start(NanoHTTPDTimeoutMs, false)
             DebugLog.log(this, "MonitorService", "Server HTTP jalan di port ${Prefs.PORT}")
