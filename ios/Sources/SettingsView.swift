@@ -29,6 +29,14 @@ struct SettingsView: View {
                     Button("Hubungkan sekarang") { events.connect(settings: settings) }
                         .disabled(!settings.isConfigured)
                 }
+
+                Section("Info build") {
+                    // Dicek saat melaporkan bug: kalau angka ini beda dari yang disebutkan,
+                    // berarti app belum ter-update ke build terbaru (biasanya karena cache
+                    // unduhan lama), bukan bug baru.
+                    Text("Build \(AppBuildInfo.marker)")
+                        .font(.footnote).foregroundColor(.secondary)
+                }
             }
             .navigationTitle(initialSetup ? "Pengaturan awal" : "Setting")
         }
