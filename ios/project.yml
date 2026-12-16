@@ -14,6 +14,7 @@ targets:
         CFBundleDisplayName: Monitor
         UILaunchScreen: {}
         NSLocationWhenInUseUsageDescription: "Dipakai untuk menampilkan lokasi HP Android di peta."
+        NSPhotoLibraryAddUsageDescription: "Dipakai untuk menyimpan foto/video yang diambil dari HP Android ke galeri Anda."
         NSLocalNetworkUsageDescription: "Dipakai untuk terhubung ke server pemantauan di HP Android di jaringan yang sama."
         NSAppTransportSecurity:
           # NSAllowsLocalNetworking ternyata tidak konsisten mengizinkan alamat IP mentah
@@ -26,5 +27,5 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         PRODUCT_BUNDLE_IDENTIFIER: dev.gama.remotemonitorclient
         MARKETING_VERSION: "0.1"
-        CURRENT_PROJECT_VERSION: "7"
+        CURRENT_PROJECT_VERSION: "8"
         CODE_SIGNING_ALLOWED: NO

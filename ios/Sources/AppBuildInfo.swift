@@ -5,5 +5,5 @@ import Foundation
 /// dipastikan apakah app yang dites memang build terbaru atau cache IPA lama (sumber masalah
 /// berulang kali di proyek ini).
 enum AppBuildInfo {
-    static let marker = "CAMV2-7"
+    static let marker = "CAMV3-SIMPAN-AUDIO"
 }

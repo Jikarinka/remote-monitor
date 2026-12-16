@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 package dev.gama.remote
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
@@ -16,6 +17,7 @@ import androidx.camera.video.Recording
 import androidx.camera.video.VideoCapture
 import androidx.camera.video.VideoRecordEvent
 import androidx.core.content.ContextCompat
+import androidx.core.util.Consumer
 import androidx.lifecycle.LifecycleOwner
 import java.io.File
 import java.util.concurrent.CountDownLatch
@@ -93,7 +95,7 @@ class CameraFrameProvider(private val ctx: Context) {
         return result
     }
 
-    /** Rekam video selama [seconds] detik (dibatasi 1..30), tanpa audio. Return file mp4 atau null kalau gagal. */
+    /** Rekam video selama [seconds] detik (dibatasi 1..30), dengan audio kalau izin RECORD_AUDIO ada. Return file mp4 atau null kalau gagal. */
     fun recordVideo(useFrontCamera: Boolean, seconds: Int, timeoutMs: Long = 40_000): File? {
         DebugLog.log(ctx, "Camera", "recordVideo DIPANGGIL dengan useFrontCamera=$useFrontCamera, seconds=$seconds")
         val clamped = seconds.coerceIn(1, 30)
@@ -117,21 +119,31 @@ class CameraFrameProvider(private val ctx: Context) {
 
                 val outFile = File(ctx.cacheDir, "capture_${System.currentTimeMillis()}.mp4")
                 val options = FileOutputOptions.Builder(outFile).build()
-                var recording: Recording? = null
-                recording = videoCapture.output.prepareRecording(ctx, options)
-                    .start(ContextCompat.getMainExecutor(ctx)) { event ->
-                        if (event is VideoRecordEvent.Finalize) {
-                            if (!event.hasError()) {
-                                resultFile = outFile
-                                DebugLog.log(ctx, "Camera", "Video sukses, ${outFile.length()} byte, ${clamped}s, front=$useFrontCamera")
-                            } else {
-                                DebugLog.log(ctx, "Camera", "Video gagal, errorCode=${event.error}")
-                            }
-                            provider.unbindAll()
-                            latch.countDown()
+                val audioGranted = androidx.core.content.ContextCompat.checkSelfPermission(
+                    ctx, android.Manifest.permission.RECORD_AUDIO
+                ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                if (!audioGranted) {
+                    DebugLog.log(ctx, "Camera", "PERINGATAN: izin RECORD_AUDIO belum ada, video akan tanpa suara")
+                }
+                var pending = videoCapture.output.prepareRecording(ctx, options)
+                if (audioGranted) {
+                    @SuppressLint("MissingPermission")
+                    pending = pending.withAudioEnabled()
+                }
+                val onEvent = Consumer<VideoRecordEvent> { event ->
+                    if (event is VideoRecordEvent.Finalize) {
+                        if (!event.hasError()) {
+                            resultFile = outFile
+                            DebugLog.log(ctx, "Camera", "Video sukses, ${outFile.length()} byte, ${clamped}s, front=$useFrontCamera, audio=$audioGranted")
+                        } else {
+                            DebugLog.log(ctx, "Camera", "Video gagal, errorCode=${event.error}")
                         }
+                        provider.unbindAll()
+                        latch.countDown()
                     }
-                mainHandler.postDelayed({ recording?.stop() }, clamped * 1000L)
+                }
+                val recording = pending.start(ContextCompat.getMainExecutor(ctx), onEvent)
+                mainHandler.postDelayed({ recording.stop() }, clamped * 1000L)
             } catch (t: Throwable) {
                 DebugLog.logThrowable(ctx, "Camera", t)
                 latch.countDown()

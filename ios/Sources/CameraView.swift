@@ -37,15 +37,31 @@ struct CameraView: View {
                         }
                     case .error(let msg):
                         Text(msg).foregroundColor(.red).font(.footnote).padding()
-                    case .idle:
-                        Text("Belum ada foto/video.\nTekan tombol di bawah.")
-                            .multilineTextAlignment(.center)
-                            .foregroundColor(.secondary)
+                    case .saved, .idle:
+                        if capture.photo == nil && capture.videoURL == nil {
+                            Text("Belum ada foto/video.\nTekan tombol di bawah.")
+                                .multilineTextAlignment(.center)
+                                .foregroundColor(.secondary)
+                        }
                     }
                 }
             }
             .frame(maxWidth: .infinity, minHeight: 320)
             .padding(.horizontal)
+
+            if capture.photo != nil || capture.videoURL != nil {
+                HStack {
+                    Button {
+                        capture.saveCurrentToPhotos()
+                    } label: {
+                        Label("Simpan ke Galeri", systemImage: "square.and.arrow.down")
+                    }
+                    if case .saved(let msg) = capture.state {
+                        Text(msg).font(.caption).foregroundColor(.green)
+                    }
+                }
+                .padding(.horizontal)
+            }
 
             Button {
                 capture.takePhoto(settings: settings)

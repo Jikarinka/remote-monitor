@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: MIT
 import UIKit
 import AVKit
+import Photos
 
 enum CaptureState: Equatable {
     case idle
     case working(String)
     case error(String)
+    case saved(String)
 }
 
 /// Kontrol kamera gaya "kamera pada umumnya": pilih depan/belakang, lalu ambil FOTO sekali
@@ -78,6 +80,46 @@ final class CameraCapture: ObservableObject {
                 }
             } catch {
                 state = .error(error.localizedDescription)
+            }
+        }
+    }
+
+    /// Simpan foto atau video yang sedang ditampilkan ke app Foto bawaan iPhone.
+    /// Minta izin "Tambah Foto" (write-only) sekali saat pertama dipakai.
+    func saveCurrentToPhotos() {
+        if let photo {
+            PHPhotoLibrary.requestAuthorization(for: .addOnly) { [weak self] status in
+                Task { @MainActor in
+                    guard status == .authorized || status == .limited else {
+                        self?.state = .error("Tidak ada izin akses ke app Foto")
+                        return
+                    }
+                    do {
+                        try await PHPhotoLibrary.shared().performChanges {
+                            PHAssetChangeRequest.creationRequestForAsset(from: photo)
+                        }
+                        self?.state = .saved("Foto disimpan ke galeri")
+                    } catch {
+                        self?.state = .error("Gagal simpan foto: \(error.localizedDescription)")
+                    }
+                }
+            }
+        } else if let videoURL {
+            PHPhotoLibrary.requestAuthorization(for: .addOnly) { [weak self] status in
+                Task { @MainActor in
+                    guard status == .authorized || status == .limited else {
+                        self?.state = .error("Tidak ada izin akses ke app Foto")
+                        return
+                    }
+                    do {
+                        try await PHPhotoLibrary.shared().performChanges {
+                            PHAssetChangeRequest.creationRequestForAssetFromVideo(atFileURL: videoURL)
+                        }
+                        self?.state = .saved("Video disimpan ke galeri")
+                    } catch {
+                        self?.state = .error("Gagal simpan video: \(error.localizedDescription)")
+                    }
+                }
             }
         }
     }

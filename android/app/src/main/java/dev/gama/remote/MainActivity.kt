@@ -29,6 +29,7 @@ class MainActivity : AppCompatActivity() {
 
     private val permissions = buildList {
         add(android.Manifest.permission.CAMERA)
+        add(android.Manifest.permission.RECORD_AUDIO)
         add(android.Manifest.permission.ACCESS_FINE_LOCATION)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             add(android.Manifest.permission.POST_NOTIFICATIONS)
