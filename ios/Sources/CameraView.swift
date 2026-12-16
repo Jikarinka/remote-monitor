@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: MIT
 import SwiftUI
 import AVKit
+import AVFAudio
 
 struct CameraView: View {
     @EnvironmentObject var settings: ServerSettings
     @StateObject private var capture = CameraCapture()
     @State private var videoSeconds = 5
+    @State private var player: AVPlayer?
 
     private let durations = [5, 10, 15, 30]
 
@@ -23,11 +25,10 @@ struct CameraView: View {
                 if let photo = capture.photo {
                     Image(uiImage: photo).resizable().scaledToFit().cornerRadius(12)
                 } else if let videoURL = capture.videoURL {
-                    VideoPlayer(player: AVPlayer(url: videoURL))
+                    VideoPlayer(player: player)
                         .cornerRadius(12)
-                        .onAppear {
-                            AVPlayer(url: videoURL).play()
-                        }
+                        .onAppear { preparePlayer(for: videoURL) }
+                        .onChange(of: videoURL) { newURL in preparePlayer(for: newURL) }
                 } else {
                     switch capture.state {
                     case .working(let msg):
@@ -91,5 +92,20 @@ struct CameraView: View {
             Spacer()
         }
         .padding(.top)
+    }
+
+    /// Siapkan AVPlayer dan paksa audio keluar lewat speaker walau iPhone dalam mode silent
+    /// (saklar mute fisik). Tanpa ini, VideoPlayer bawaan SwiftUI mengikuti mode silent HP
+    /// dan videonya diputar tanpa suara sama sekali — penyebab paling umum "suara tidak ada".
+    private func preparePlayer(for url: URL) {
+        do {
+            try AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
+            try AVAudioSession.sharedInstance().setActive(true)
+        } catch {
+            // Kalau gagal diset, video tetap diputar, cuma mungkin ikut mode silent HP.
+        }
+        let newPlayer = AVPlayer(url: url)
+        player = newPlayer
+        newPlayer.play()
     }
 }

@@ -113,6 +113,7 @@ class MainActivity : AppCompatActivity() {
         val sb = StringBuilder()
         sb.appendLine("=== STATUS NYATA (dicek sekarang) ===")
         sb.appendLine(permLine("Kamera", android.Manifest.permission.CAMERA))
+        sb.appendLine(permLine("Mikrofon (audio video)", android.Manifest.permission.RECORD_AUDIO))
         sb.appendLine(permLine("Lokasi (saat dipakai)", android.Manifest.permission.ACCESS_FINE_LOCATION))
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             sb.appendLine(permLine("Lokasi latar belakang", android.Manifest.permission.ACCESS_BACKGROUND_LOCATION))
