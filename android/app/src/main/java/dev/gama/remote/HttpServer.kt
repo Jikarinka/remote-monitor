@@ -41,6 +41,10 @@ class HttpServer(
             "/camera/photo" -> servePhoto(session)
             "/camera/video" -> serveVideo(session)
             "/location" -> newFixedLengthResponse(Response.Status.OK, "application/json", lastLocation() ?: "{}")
+            "/notifications/history" -> newFixedLengthResponse(
+                Response.Status.OK, "application/json", NotifHistory.readAllAsJsonArrayString(ctx)
+            )
+            "/notifications/history" -> newFixedLengthResponse(Response.Status.OK, "application/json", NotificationHistory.readJson(ctx))
             else -> {
                 if (uri.startsWith("/camera")) {
                     DebugLog.log(ctx, "HttpServer", "URI tidak cocok di router: '$uri' -> 404")

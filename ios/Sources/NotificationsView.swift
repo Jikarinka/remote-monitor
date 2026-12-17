@@ -3,6 +3,7 @@ import SwiftUI
 
 struct NotificationsView: View {
     @EnvironmentObject var events: EventStream
+    @EnvironmentObject var settings: ServerSettings
 
     var body: some View {
         NavigationView {
@@ -26,6 +27,8 @@ struct NotificationsView: View {
                         .padding()
                 }
             }
+            .refreshable { await events.fetchHistory(settings: settings) }
+            .onAppear { Task { await events.fetchHistory(settings: settings) } }
         }
     }
 }

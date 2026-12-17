@@ -45,6 +45,35 @@ final class EventStream: NSObject, ObservableObject, URLSessionWebSocketDelegate
         listen(settings: settings)
     }
 
+    /// Ambil riwayat notifikasi dari file di HP Android (/notifications/history). Dipanggil
+    /// setiap kali tab Notifikasi dibuka, supaya notifikasi yang terlewat saat WebSocket putus
+    /// tetap terlihat — bukan hanya yang kebetulan datang live lewat koneksi yang sedang aktif.
+    func fetchHistory(settings: ServerSettings) async {
+        guard let base = settings.baseURL(scheme: "http") else { return }
+        var comps = URLComponents(url: base.appendingPathComponent("notifications/history"), resolvingAgainstBaseURL: false)
+        comps?.queryItems = [URLQueryItem(name: "token", value: settings.token)]
+        guard let url = comps?.url else { return }
+        do {
+            let config = URLSessionConfiguration.ephemeral
+            config.requestCachePolicy = .reloadIgnoringLocalCacheData
+            let (data, _) = try await URLSession(configuration: config).data(from: url)
+            guard let arr = try JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { return }
+            let items: [NotifEvent] = arr.compactMap { obj in
+                guard let pkg = obj["package"] as? String else { return nil }
+                return NotifEvent(
+                    pkg: pkg,
+                    title: obj["title"] as? String ?? "",
+                    text: obj["text"] as? String ?? "",
+                    time: Date(timeIntervalSince1970: (obj["time"] as? Double ?? 0) / 1000)
+                )
+            }
+            self.notifications = items.reversed() // server simpan lama->baru, UI tampilkan baru->lama
+        } catch {
+            // Gagal ambil riwayat (mis. belum terhubung) — biarkan daftar yang ada saat ini,
+            // live push lewat WebSocket tetap jalan seperti biasa.
+        }
+    }
+
     func disconnect() {
         reconnectWorkItem?.cancel()
         task?.cancel(with: .goingAway, reason: nil)
