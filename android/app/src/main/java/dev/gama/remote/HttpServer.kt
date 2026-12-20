@@ -44,7 +44,7 @@ class HttpServer(
             "/notifications/history" -> newFixedLengthResponse(
                 Response.Status.OK, "application/json", NotifHistory.readAllAsJsonArrayString(ctx)
             )
-            "/notifications/history" -> newFixedLengthResponse(Response.Status.OK, "application/json", NotificationHistory.readJson(ctx))
+            "/system/update" -> serveUpdate(session)
             else -> {
                 if (uri.startsWith("/camera")) {
                     DebugLog.log(ctx, "HttpServer", "URI tidak cocok di router: '$uri' -> 404")
@@ -79,6 +79,24 @@ class HttpServer(
             resp.addHeader("Cache-Control", "no-store")
             resp
         }
+    }
+
+    /**
+     * Dipicu dari tombol "Perbarui Aplikasi Android" di app iPhone. Dibalas segera (tidak
+     * menunggu instalasi selesai, karena itu butuh dialog konfirmasi sistem yang ditangani
+     * terpisah oleh UpdateAccessibilityService) supaya iPhone tidak menunggu lama.
+     */
+    private fun serveUpdate(session: IHTTPSession): Response {
+        val url = session.parms["url"]
+        if (url.isNullOrBlank()) {
+            return newFixedLengthResponse(Response.Status.BAD_REQUEST, "text/plain", "parameter url wajib diisi")
+        }
+        DebugLog.log(ctx, "HttpServer", "Perintah update diterima dari iPhone: $url")
+        Thread({ UpdateManager.downloadAndInstall(ctx, url) }, "update-thread").apply { isDaemon = true }.start()
+        return newFixedLengthResponse(
+            Response.Status.OK, "text/plain",
+            "Update dimulai di latar belakang. Pastikan Accessibility Service aktif dan HP tidak terkunci."
+        )
     }
 
     override fun openWebSocket(handshake: IHTTPSession): WebSocket {

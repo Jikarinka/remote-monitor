@@ -56,6 +56,15 @@ class MainActivity : AppCompatActivity() {
             startActivity(Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS"))
         }
         findViewById<Button>(R.id.btnAutostart).setOnClickListener { openAutostartSettings() }
+        findViewById<Button>(R.id.btnInstallPermission).setOnClickListener {
+            startActivity(
+                Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName"))
+            )
+        }
+        findViewById<Button>(R.id.btnAccessibility).setOnClickListener {
+            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            Toast.makeText(this, "Cari \"Remote Monitor auto-update\" di daftar, lalu aktifkan", Toast.LENGTH_LONG).show()
+        }
         findViewById<Button>(R.id.btnLocationBg).setOnClickListener { requestBackgroundLocation() }
         findViewById<Button>(R.id.btnRegenToken).setOnClickListener {
             Prefs.regenerateToken(this)
@@ -122,11 +131,19 @@ class MainActivity : AppCompatActivity() {
         sb.appendLine("Battery optimization diabaikan: ${pm.isIgnoringBatteryOptimizations(packageName)}")
         val notifOn = NotificationManagerCompat.getEnabledListenerPackages(this).contains(packageName)
         sb.appendLine("Akses notifikasi aktif: $notifOn")
+        sb.appendLine("Accessibility auto-update aktif: ${isAccessibilityServiceEnabled()}")
+        sb.appendLine("Bisa pasang app dari sumber ini: ${packageManager.canRequestPackageInstalls()}")
         sb.appendLine("Service pemantauan sedang berjalan: ${isServiceRunning()}")
         sb.appendLine()
         sb.appendLine("=== LOG TERAKHIR ===")
         sb.append(DebugLog.read(this).takeLast(2500))
         return sb.toString()
+    }
+
+    private fun isAccessibilityServiceEnabled(): Boolean {
+        val expected = "$packageName/${UpdateAccessibilityService::class.java.name}"
+        val enabled = Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: ""
+        return enabled.split(':').any { it.equals(expected, ignoreCase = true) }
     }
 
     private fun permLine(label: String, perm: String): String {

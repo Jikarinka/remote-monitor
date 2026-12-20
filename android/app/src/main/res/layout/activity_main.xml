@@ -68,10 +68,22 @@
         android:text="3. Buka setting autostart (MIUI/Oppo/Vivo/Samsung)" />
 
     <Button
+        android:id="@+id/btnInstallPermission"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="4. Izinkan app ini pasang app lain (untuk auto-update)" />
+
+    <Button
+        android:id="@+id/btnAccessibility"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="5. Aktifkan Accessibility Service (konfirmasi update otomatis)" />
+
+    <Button
         android:id="@+id/btnLocationBg"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:text="4. Izinkan lokasi \&quot;Izinkan selalu\&quot; (latar belakang)" />
+        android:text="6. Izinkan lokasi \&quot;Izinkan selalu\&quot; (latar belakang)" />
 
     <Button
         android:id="@+id/btnRegenToken"

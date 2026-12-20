@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">Remote Monitor</string>
+    <string name="accessibility_service_desc">Dipakai HANYA untuk menekan otomatis dialog konfirmasi "Pasang" saat Remote Monitor memperbarui dirinya sendiri lewat perintah dari app iPhone. Tidak mengakses layar lain.</string>
 </resources>

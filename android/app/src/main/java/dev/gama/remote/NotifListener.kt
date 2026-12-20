@@ -26,7 +26,6 @@ class NotifListener : NotificationListenerService() {
         val title = extras.getCharSequence("android.title")?.toString()
         val text = extras.getCharSequence("android.text")?.toString()
         DebugLog.log(this, "NotifListener", "notifikasi dari ${sbn.packageName}: $title")
-        NotificationHistory.add(this, sbn.packageName, title, text, sbn.postTime)
         NotifHistory.append(this, sbn.packageName, title, text, sbn.postTime)
         EventBus.notification(sbn.packageName, title, text, sbn.postTime)
     }

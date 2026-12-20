@@ -81,6 +81,25 @@ Build otomatis lewat GitHub Actions setiap ada perubahan kode:
 - Notification listener Android butuh diaktifkan manual sekali (keterbatasan OS, tidak bisa lewat kode).
 - Background location Android 13+ kadang perlu "Allow all the time" terpisah lewat Settings.
 
+## Update jarak jauh (tanpa sentuh HP Android)
+
+Tab Setting di app iPhone punya tombol **"Perbarui Aplikasi Android"** yang membuat HP Android
+mengunduh & memasang APK terbaru dari repo ini sendiri, lewat dialog konfirmasi sistem yang
+ditekan otomatis oleh Accessibility Service — berguna kalau HP Android ditinggal di tempat lain
+(misalnya saat Anda sedang keluar kota) dan tidak bisa diupdate manual.
+
+**Persiapan sekali, WAJIB dilakukan selagi HP Android masih di tangan Anda, sebelum pergi:**
+1. Tombol **4** di app Android: izinkan "pasang app lain" untuk Remote Monitor sendiri.
+2. Tombol **5**: aktifkan Accessibility Service "Remote Monitor auto-update" di Settings.
+3. Pastikan layar HP **tidak terkunci PIN/pola/biometrik** selama ditinggal (atau set "Stay awake
+   while charging" di Developer Options) — Accessibility Service tidak bisa menekan apa pun di
+   balik layar terkunci, dan proyek ini sengaja tidak membuat fitur pembobol lock screen.
+4. Cek dasbor di app Android: "Accessibility auto-update aktif" dan "Bisa pasang app dari sumber
+   ini" harus **true** keduanya.
+
+Siapa pun yang punya token bisa memicu update ini (sama seperti kamera/lokasi/notifikasi) —
+jaga token seperti kata sandi.
+
 ## Kontribusi
 
 Proyek ini masih kerangka dasar — PR untuk fitur baru (WebRTC, autentikasi lebih kuat, UI
