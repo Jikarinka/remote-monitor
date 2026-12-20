@@ -5,30 +5,46 @@ import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
 
 /**
  * Riwayat notifikasi disimpan ke FILE (bukan cuma disiarkan sekali lewat WebSocket), supaya
- * saat tab Notifikasi di iPhone dibuka, ia bisa MEMINTA riwayatnya lewat HTTP — tidak
- * bergantung sepenuhnya pada WebSocket yang kadang terlewat kalau koneksi sempat putus
- * sebentar (itu sebabnya notifikasi "kadang muncul kadang tidak").
+ * saat tab Notifikasi di iPhone dibuka, ia bisa MEMINTA SEMUA riwayat hari ini lewat HTTP —
+ * tidak bergantung sepenuhnya pada WebSocket yang kadang terlewat kalau koneksi sempat putus
+ * sebentar.
  *
- * File di-reset otomatis setiap 24 jam sejak notifikasi pertama di periode itu, supaya tidak
- * membesar tanpa batas dan supaya riwayat yang ditampilkan tidak basi.
+ * Riwayat mengikuti HARI KALENDER di HP Android (00:00–23:59 waktu lokal HP), bukan 24 jam
+ * bergulir sejak notifikasi pertama — begitu tanggal berganti, riwayat hari sebelumnya otomatis
+ * tidak ikut terbawa ke hari baru.
+ *
+ * PENTING buat yang sedang nge-tes: meng-uninstall lalu install ulang app ini MENGHAPUS file
+ * ini juga (itu perilaku standar Android saat uninstall, bukan bug) — jadi kalau baru saja
+ * install ulang, riwayat memang akan kosong/baru 1 lagi, bukan berarti penyimpanannya rusak.
  */
 object NotifHistory {
     private const val FILE_NAME = "notif_history.json"
-    private const val RESET_INTERVAL_MS = 24L * 60 * 60 * 1000
-    private const val MAX_ITEMS = 500
+    private const val MAX_ITEMS = 1000
+    private val dayFormat = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
+        timeZone = TimeZone.getDefault()
+    }
+
+    private fun todayKey(): String = dayFormat.format(Date())
 
     @Synchronized
     fun append(ctx: Context, pkg: String, title: String?, text: String?, time: Long) {
         val obj = load(ctx)
-        val resetAt = obj.optLong("resetAt", 0L)
+        val storedDay = obj.optString("day", "")
         var items = obj.optJSONArray("items") ?: JSONArray()
-        if (resetAt == 0L || System.currentTimeMillis() - resetAt >= RESET_INTERVAL_MS) {
+        val today = todayKey()
+        if (storedDay != today) {
             items = JSONArray()
-            obj.put("resetAt", System.currentTimeMillis())
-            DebugLog.log(ctx, "NotifHistory", "Reset riwayat (24 jam berlalu)")
+            obj.put("day", today)
+            if (storedDay.isNotEmpty()) {
+                DebugLog.log(ctx, "NotifHistory", "Hari berganti ($storedDay -> $today), riwayat direset")
+            }
         }
         items.put(
             JSONObject()
@@ -44,19 +60,20 @@ object NotifHistory {
         }
         obj.put("items", items)
         save(ctx, obj)
+        DebugLog.log(ctx, "NotifHistory", "Tersimpan: ${items.length()} notifikasi untuk hari $today")
     }
 
-    /** Dipanggil saat iPhone minta GET /notifications/history. */
+    /** Dipanggil saat iPhone minta GET /notifications/history. Mengembalikan semua notifikasi HARI INI. */
     @Synchronized
     fun readAllAsJsonArrayString(ctx: Context): String {
         val obj = load(ctx)
-        val resetAt = obj.optLong("resetAt", 0L)
-        if (resetAt != 0L && System.currentTimeMillis() - resetAt >= RESET_INTERVAL_MS) {
-            // Sudah lewat 24 jam sejak reset terakhir tapi belum ada notifikasi baru yang
-            // memicu reset otomatis -> anggap kosong juga supaya klien tidak melihat data basi.
+        if (obj.optString("day", "") != todayKey()) {
+            DebugLog.log(ctx, "NotifHistory", "Diminta iPhone: 0 (hari berbeda atau belum ada data)")
             return "[]"
         }
-        return (obj.optJSONArray("items") ?: JSONArray()).toString()
+        val items = obj.optJSONArray("items") ?: JSONArray()
+        DebugLog.log(ctx, "NotifHistory", "Diminta iPhone: ${items.length()} notifikasi dikirim")
+        return items.toString()
     }
 
     private fun file(ctx: Context) = File(ctx.filesDir, FILE_NAME)
