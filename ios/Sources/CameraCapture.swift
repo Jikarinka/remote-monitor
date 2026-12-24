@@ -23,6 +23,7 @@ final class CameraCapture: ObservableObject {
     private var session: URLSession {
         let config = URLSessionConfiguration.ephemeral
         config.timeoutIntervalForRequest = 45
+        config.timeoutIntervalForResource = 240 // jaring pengaman kalau transfer video lambat
         return URLSession(configuration: config)
     }
 
@@ -65,18 +66,24 @@ final class CameraCapture: ObservableObject {
 
         state = .working("Merekam \(seconds) detik…")
         photo = nil
+        let startedAt = Date()
         Task {
             do {
                 let (data, response) = try await session.data(from: url)
                 let status = (response as? HTTPURLResponse)?.statusCode ?? -1
+                let elapsed = Int(Date().timeIntervalSince(startedAt))
+                let sizeKB = data.count / 1024
                 if status == 200 {
                     let tmp = FileManager.default.temporaryDirectory
                         .appendingPathComponent("capture_\(Int(Date().timeIntervalSince1970)).mp4")
                     try data.write(to: tmp)
                     videoURL = tmp
-                    state = .idle
+                    // Elapsed & ukuran file ditampilkan supaya kalau ini lambat lagi, kita punya
+                    // angka pasti tanpa perlu buka log Android — dari sini kelihatan langsung
+                    // apakah masalahnya ukuran file (besar) atau jaringan (kecil tapi lambat).
+                    state = .saved("Video diterima dalam \(elapsed) detik (\(sizeKB) KB)")
                 } else {
-                    state = .error("Gagal rekam video (HTTP \(status))")
+                    state = .error("Gagal rekam video (HTTP \(status), \(elapsed)s)")
                 }
             } catch {
                 state = .error(error.localizedDescription)

@@ -76,12 +76,14 @@ class HttpServer(
         val front = useFrontCamera(session)
         val seconds = session.parms["seconds"]?.toIntOrNull() ?: 5
         DebugLog.log(ctx, "HttpServer", "serveVideo: raw camera param = '${session.parms["camera"]}' -> useFrontCamera=$front, seconds=$seconds")
+        val t0 = System.currentTimeMillis()
         val file = camera.recordVideo(front, seconds)
+        DebugLog.log(ctx, "HttpServer", "recordVideo kembali setelah ${System.currentTimeMillis() - t0}ms")
         return if (file == null || !file.exists()) {
             DebugLog.log(ctx, "HttpServer", "serveVideo: file null/tidak ada -> 503")
             newFixedLengthResponse(Response.Status.SERVICE_UNAVAILABLE, "text/plain", "gagal rekam video, lihat log diagnostik")
         } else {
-            DebugLog.log(ctx, "HttpServer", "serveVideo: mengirim file ${file.length()} byte")
+            DebugLog.log(ctx, "HttpServer", "serveVideo: MULAI kirim file ${file.length()} byte ke iPhone (jam sekarang: ${System.currentTimeMillis()})")
             val resp = newFixedLengthResponse(Response.Status.OK, "video/mp4", FileInputStream(file), file.length())
             resp.addHeader("Cache-Control", "no-store")
             resp

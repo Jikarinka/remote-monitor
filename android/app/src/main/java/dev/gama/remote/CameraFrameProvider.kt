@@ -110,7 +110,14 @@ class CameraFrameProvider(private val ctx: Context) {
             }
             try {
                 val provider = ProcessCameraProvider.getInstance(ctx).get()
-                val recorder = Recorder.Builder().build()
+                // Kualitas SD (bukan default/HIGHEST) — video pemantauan tidak perlu resolusi
+                // tinggi, dan file yang jauh lebih kecil mempercepat transfer lewat Tailscale
+                // secara signifikan (ini kemungkinan besar penyebab "video 30 detik butuh 3-5
+                // menit untuk diterima" — bukan soal perekamannya, tapi ukuran filenya).
+                val recorder = Recorder.Builder()
+                    .setQualitySelector(androidx.camera.video.QualitySelector.from(androidx.camera.video.Quality.SD))
+                    .build()
+                val recordStartedAt = System.currentTimeMillis()
                 val videoCapture = VideoCapture.withOutput(recorder)
                 val selector = if (useFrontCamera) CameraSelector.DEFAULT_FRONT_CAMERA
                                else CameraSelector.DEFAULT_BACK_CAMERA
@@ -134,7 +141,9 @@ class CameraFrameProvider(private val ctx: Context) {
                     if (event is VideoRecordEvent.Finalize) {
                         if (!event.hasError()) {
                             resultFile = outFile
-                            DebugLog.log(ctx, "Camera", "Video sukses, ${outFile.length()} byte, ${clamped}s, front=$useFrontCamera, audio=$audioGranted")
+                            val totalMs = System.currentTimeMillis() - recordStartedAt
+                            DebugLog.log(ctx, "Camera", "Video sukses: ${outFile.length()} byte, target ${clamped}s, " +
+                                "waktu rekam+proses di Android ${totalMs}ms, front=$useFrontCamera, audio=$audioGranted")
                         } else {
                             DebugLog.log(ctx, "Camera", "Video gagal, errorCode=${event.error}")
                         }
