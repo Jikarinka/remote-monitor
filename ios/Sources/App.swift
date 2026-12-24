@@ -28,6 +28,8 @@ struct RootView: View {
                     .tabItem { Label("Lokasi", systemImage: "mappin.and.ellipse") }
                 CameraView()
                     .tabItem { Label("Kamera", systemImage: "camera") }
+                LiveView()
+                    .tabItem { Label("Live", systemImage: "dot.radiowaves.left.and.right") }
                 SettingsView()
                     .tabItem { Label("Setting", systemImage: "gearshape") }
             }

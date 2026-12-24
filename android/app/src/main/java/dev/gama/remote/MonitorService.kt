@@ -23,6 +23,7 @@ class MonitorService : LifecycleService() {
 
     private var server: HttpServer? = null
     private var camera: CameraFrameProvider? = null
+    private var liveCamera: LiveCameraSession? = null
     private lateinit var fused: FusedLocationProviderClient
     private var lastLocationJson: String? = null
 
@@ -49,9 +50,10 @@ class MonitorService : LifecycleService() {
         // baru benar-benar aktif saat ada permintaan foto/video lewat HTTP, lalu mati lagi
         // setelah selesai. Ini yang membuat service ini ringan dipakai sepanjang hari.
         camera = CameraFrameProvider(this).also { it.attach(this) }
+        liveCamera = LiveCameraSession(this).also { it.attach(this) }
 
         val token = Prefs.token(this)
-        server = HttpServer(Prefs.PORT, this, token, camera!!) { lastLocationJson }
+        server = HttpServer(Prefs.PORT, this, token, camera!!, liveCamera!!) { lastLocationJson }
         try {
             server?.start(NanoHTTPDTimeoutMs, false)
             DebugLog.log(this, "MonitorService", "Server HTTP jalan di port ${Prefs.PORT}")
@@ -97,6 +99,7 @@ class MonitorService : LifecycleService() {
     override fun onDestroy() {
         DebugLog.log(this, "MonitorService", "onDestroy (service dihentikan)")
         server?.stop()
+        liveCamera?.stop()
         if (::fused.isInitialized) fused.removeLocationUpdates(locationCallback)
         super.onDestroy()
     }

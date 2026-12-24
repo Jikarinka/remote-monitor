@@ -86,10 +86,13 @@ final class EventStream: NSObject, ObservableObject, URLSessionWebSocketDelegate
         task?.receive { [weak self] result in
             guard let self else { return }
             switch result {
-            case .failure(let err):
+            case .failure:
                 DispatchQueue.main.async {
                     self.connected = false
-                    self.lastError = err.localizedDescription
+                    // Pesan ramah, bukan teks error teknis ("socket not connected" dsb) —
+                    // putus sebentar lalu tersambung lagi itu wajar untuk koneksi lewat
+                    // Tailscale/WiFi, dan reconnect di bawah ini otomatis menanganinya.
+                    self.lastError = "Menyambung ulang…"
                 }
                 self.scheduleReconnect(settings: settings)
             case .success(let message):
@@ -102,7 +105,7 @@ final class EventStream: NSObject, ObservableObject, URLSessionWebSocketDelegate
     private func scheduleReconnect(settings: ServerSettings) {
         let item = DispatchWorkItem { [weak self] in self?.connect(settings: settings) }
         reconnectWorkItem = item
-        DispatchQueue.main.asyncAfter(deadline: .now() + 3, execute: item)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5, execute: item)
     }
 
     private func handle(_ text: String) {
@@ -139,6 +142,9 @@ final class EventStream: NSObject, ObservableObject, URLSessionWebSocketDelegate
     }
 
     func urlSession(_ session: URLSession, webSocketTask: URLSessionWebSocketTask, didCloseWith closeCode: URLSessionWebSocketTask.CloseCode, reason: Data?) {
-        DispatchQueue.main.async { self.connected = false }
+        DispatchQueue.main.async {
+            self.connected = false
+            self.lastError = "Menyambung ulang…"
+        }
     }
 }

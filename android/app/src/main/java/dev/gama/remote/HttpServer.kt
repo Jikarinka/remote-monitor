@@ -19,6 +19,7 @@ class HttpServer(
     private val ctx: android.content.Context,
     private val token: String,
     private val camera: CameraFrameProvider,
+    private val liveCamera: LiveCameraSession,
     private val lastLocation: () -> String?
 ) : NanoWSD(port) {
 
@@ -40,6 +41,12 @@ class HttpServer(
             "/health" -> newFixedLengthResponse("ok")
             "/camera/photo" -> servePhoto(session)
             "/camera/video" -> serveVideo(session)
+            "/camera/live/frame" -> serveLiveFrame(session)
+            "/camera/live/stop" -> {
+                liveCamera.stop()
+                DebugLog.log(ctx, "HttpServer", "Live dihentikan manual oleh iPhone")
+                newFixedLengthResponse("ok")
+            }
             "/location" -> newFixedLengthResponse(Response.Status.OK, "application/json", lastLocation() ?: "{}")
             "/notifications/history" -> newFixedLengthResponse(
                 Response.Status.OK, "application/json", NotifHistory.readAllAsJsonArrayString(ctx)
@@ -76,6 +83,19 @@ class HttpServer(
         } else {
             DebugLog.log(ctx, "HttpServer", "serveVideo: mengirim file ${file.length()} byte")
             val resp = newFixedLengthResponse(Response.Status.OK, "video/mp4", FileInputStream(file), file.length())
+            resp.addHeader("Cache-Control", "no-store")
+            resp
+        }
+    }
+
+    /** Dipanggil berulang-ulang (polling) selama iPhone menampilkan mode Nonton Live. */
+    private fun serveLiveFrame(session: IHTTPSession): Response {
+        val front = useFrontCamera(session)
+        val jpg = liveCamera.requestFrame(front)
+        return if (jpg == null) {
+            newFixedLengthResponse(Response.Status.SERVICE_UNAVAILABLE, "text/plain", "kamera live belum siap, coba lagi sesaat")
+        } else {
+            val resp = newFixedLengthResponse(Response.Status.OK, "image/jpeg", ByteArrayInputStream(jpg), jpg.size.toLong())
             resp.addHeader("Cache-Control", "no-store")
             resp
         }
