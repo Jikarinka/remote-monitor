@@ -12,19 +12,20 @@ import java.io.IOException
  * Server lokal di HP Android. Kamera bersifat SESUAI PERMINTAAN (bukan live stream terus-
  * menerus) supaya tidak membebani baterai: setiap panggilan /camera/photo atau /camera/video
  * menyalakan kamera sebentar, mengambil hasil, lalu mematikannya lagi. Semua endpoint butuh
- * ?token=... yang cocok dengan token yang ditampilkan di layar MainActivity.
+ * ?user=...&pass=... yang cocok dengan username/password yang diatur di layar MainActivity.
  */
 class HttpServer(
     port: Int,
     private val ctx: android.content.Context,
-    private val token: String,
+    private val username: String,
+    private val password: String,
     private val camera: CameraFrameProvider,
     private val liveCamera: LiveCameraSession,
     private val lastLocation: () -> String?
 ) : NanoWSD(port) {
 
-    private fun tokenOk(session: IHTTPSession): Boolean =
-        session.parms["token"] == token
+    private fun credentialsOk(session: IHTTPSession): Boolean =
+        session.parms["user"] == username && session.parms["pass"] == password
 
     private fun useFrontCamera(session: IHTTPSession): Boolean =
         session.parms["camera"]?.lowercase() == "front"
@@ -34,8 +35,8 @@ class HttpServer(
         if (uri.startsWith("/camera")) {
             DebugLog.log(ctx, "HttpServer", "Request masuk: $uri parms=${session.parms}")
         }
-        if (!tokenOk(session)) {
-            return newFixedLengthResponse(Response.Status.FORBIDDEN, "text/plain", "token salah")
+        if (!credentialsOk(session)) {
+            return newFixedLengthResponse(Response.Status.FORBIDDEN, "text/plain", "username/password salah")
         }
         return when (uri) {
             "/health" -> newFixedLengthResponse("ok")
@@ -126,8 +127,8 @@ class HttpServer(
             val listener: (String) -> Unit = { msg -> try { send(msg) } catch (_: IOException) {} }
 
             override fun onOpen() {
-                if (!tokenOk(handshake)) {
-                    try { close(WebSocketFrame.CloseCode.PolicyViolation, "token salah", false) } catch (_: IOException) {}
+                if (!credentialsOk(handshake)) {
+                    try { close(WebSocketFrame.CloseCode.PolicyViolation, "username/password salah", false) } catch (_: IOException) {}
                     return
                 }
                 EventBus.subscribe(listener)

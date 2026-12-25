@@ -22,8 +22,9 @@ struct SettingsView: View {
                         .keyboardType(.asciiCapable)
                     TextField("Port", text: $settings.port)
                         .keyboardType(.numberPad)
-                    TextField("Token", text: $settings.token)
+                    TextField("Username", text: $settings.username)
                         .autocapitalization(.none)
+                    SecureField("Password", text: $settings.password)
                 }
                 Section {
                     HStack {
@@ -70,8 +71,7 @@ struct SettingsView: View {
     private func triggerAndroidUpdate() {
         guard let base = settings.baseURL(scheme: "http") else { return }
         var comps = URLComponents(url: base.appendingPathComponent("system/update"), resolvingAgainstBaseURL: false)
-        comps?.queryItems = [
-            URLQueryItem(name: "token", value: settings.token),
+        comps?.queryItems = settings.authQueryItems + [
             URLQueryItem(name: "url", value: latestAndroidApkURL),
         ]
         guard let url = comps?.url else { return }

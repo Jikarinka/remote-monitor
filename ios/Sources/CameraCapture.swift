@@ -30,8 +30,7 @@ final class CameraCapture: ObservableObject {
     func takePhoto(settings: ServerSettings) {
         guard let base = settings.baseURL(scheme: "http") else { return }
         var comps = URLComponents(url: base.appendingPathComponent("camera/photo"), resolvingAgainstBaseURL: false)
-        comps?.queryItems = [
-            URLQueryItem(name: "token", value: settings.token),
+        comps?.queryItems = settings.authQueryItems + [
             URLQueryItem(name: "camera", value: useFrontCamera ? "front" : "back"),
         ]
         guard let url = comps?.url else { return }
@@ -57,8 +56,7 @@ final class CameraCapture: ObservableObject {
     func recordVideo(settings: ServerSettings, seconds: Int) {
         guard let base = settings.baseURL(scheme: "http") else { return }
         var comps = URLComponents(url: base.appendingPathComponent("camera/video"), resolvingAgainstBaseURL: false)
-        comps?.queryItems = [
-            URLQueryItem(name: "token", value: settings.token),
+        comps?.queryItems = settings.authQueryItems + [
             URLQueryItem(name: "camera", value: useFrontCamera ? "front" : "back"),
             URLQueryItem(name: "seconds", value: String(seconds)),
         ]

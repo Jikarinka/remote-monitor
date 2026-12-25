@@ -26,8 +26,7 @@ final class LiveFeed: ObservableObject {
             guard let self else { return }
             while !Task.isCancelled {
                 var comps = URLComponents(url: base.appendingPathComponent("camera/live/frame"), resolvingAgainstBaseURL: false)
-                comps?.queryItems = [
-                    URLQueryItem(name: "token", value: settings.token),
+                comps?.queryItems = settings.authQueryItems + [
                     URLQueryItem(name: "camera", value: self.useFrontCamera ? "front" : "back"),
                 ]
                 if let url = comps?.url {
@@ -66,7 +65,7 @@ final class LiveFeed: ObservableObject {
         image = nil
         if let settings, let base = settings.baseURL(scheme: "http") {
             var comps = URLComponents(url: base.appendingPathComponent("camera/live/stop"), resolvingAgainstBaseURL: false)
-            comps?.queryItems = [URLQueryItem(name: "token", value: settings.token)]
+            comps?.queryItems = settings.authQueryItems
             if let url = comps?.url {
                 Task { _ = try? await URLSession.shared.data(from: url) }
             }

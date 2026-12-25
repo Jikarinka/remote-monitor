@@ -32,7 +32,7 @@ final class EventStream: NSObject, ObservableObject, URLSessionWebSocketDelegate
         disconnect()
         guard let base = settings.baseURL(scheme: "ws") else { return }
         var comps = URLComponents(url: base.appendingPathComponent("events"), resolvingAgainstBaseURL: false)
-        comps?.queryItems = [URLQueryItem(name: "token", value: settings.token)]
+        comps?.queryItems = settings.authQueryItems
         guard let url = comps?.url else { return }
 
         let config = URLSessionConfiguration.default
@@ -51,7 +51,7 @@ final class EventStream: NSObject, ObservableObject, URLSessionWebSocketDelegate
     func fetchHistory(settings: ServerSettings) async {
         guard let base = settings.baseURL(scheme: "http") else { return }
         var comps = URLComponents(url: base.appendingPathComponent("notifications/history"), resolvingAgainstBaseURL: false)
-        comps?.queryItems = [URLQueryItem(name: "token", value: settings.token)]
+        comps?.queryItems = settings.authQueryItems
         guard let url = comps?.url else { return }
         do {
             let config = URLSessionConfiguration.ephemeral

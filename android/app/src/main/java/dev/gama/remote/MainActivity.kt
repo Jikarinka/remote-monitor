@@ -11,6 +11,7 @@ import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
 import android.widget.Button
+import android.widget.EditText
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
@@ -42,6 +43,12 @@ class MainActivity : AppCompatActivity() {
 
         ActivityCompat.requestPermissions(this, permissions, 1)
 
+        // Isi field username/password sekali saja di sini (bukan di refresh(), yang juga
+        // dipanggil tiap onResume) supaya ketikan user tidak tertimpa ulang saat layar
+        // disegarkan sementara dia belum menekan Simpan.
+        findViewById<EditText>(R.id.editUsername).setText(Prefs.username(this))
+        findViewById<EditText>(R.id.editPassword).setText(Prefs.password(this))
+
         findViewById<Button>(R.id.btnStart).setOnClickListener {
             ContextCompat.startForegroundService(this, Intent(this, MonitorService::class.java))
             Toast.makeText(this, "Server dimulai", Toast.LENGTH_SHORT).show()
@@ -66,8 +73,21 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, "Cari \"Remote Monitor auto-update\" di daftar, lalu aktifkan", Toast.LENGTH_LONG).show()
         }
         findViewById<Button>(R.id.btnLocationBg).setOnClickListener { requestBackgroundLocation() }
-        findViewById<Button>(R.id.btnRegenToken).setOnClickListener {
-            Prefs.regenerateToken(this)
+        findViewById<Button>(R.id.btnSaveCredentials).setOnClickListener {
+            val user = findViewById<EditText>(R.id.editUsername).text.toString().trim()
+            val pass = findViewById<EditText>(R.id.editPassword).text.toString()
+            if (user.isEmpty() || pass.isEmpty()) {
+                Toast.makeText(this, "Username dan password tidak boleh kosong", Toast.LENGTH_SHORT).show()
+            } else {
+                Prefs.setUsername(this, user)
+                Prefs.setPassword(this, pass)
+                Toast.makeText(this, "Tersimpan. Hentikan lalu Mulai lagi server supaya dipakai.", Toast.LENGTH_LONG).show()
+                refresh()
+            }
+        }
+        findViewById<Button>(R.id.btnRegenPassword).setOnClickListener {
+            Prefs.regeneratePassword(this)
+            Toast.makeText(this, "Password baru dibuat. Hentikan lalu Mulai lagi server supaya dipakai.", Toast.LENGTH_LONG).show()
             refresh()
         }
         findViewById<Button>(R.id.btnCopyLog).setOnClickListener {
@@ -108,12 +128,11 @@ class MainActivity : AppCompatActivity() {
 
     @SuppressLint("SetTextI18n")
     private fun refresh() {
-        val token = Prefs.token(this)
-        findViewById<TextView>(R.id.tokenText).text =
-            "Token: $token\nPort: ${Prefs.PORT}\nAlamat IP perangkat ini:\n${localAddresses()}"
+        findViewById<TextView>(R.id.serverInfoText).text =
+            "Port: ${Prefs.PORT}\nAlamat IP perangkat ini:\n${localAddresses()}"
         findViewById<TextView>(R.id.statusText).text =
-            "Hubungkan dari app iPhone memakai salah satu alamat di bawah + token ini.\n" +
-            "Kalau pakai Tailscale, cari yang berawalan 100."
+            "Hubungkan dari app iPhone memakai salah satu alamat di bawah + username/password " +
+            "yang Anda atur di bawah.\nKalau pakai Tailscale, cari yang berawalan 100."
 
         findViewById<TextView>(R.id.diagText).text = buildDiagnosticText()
     }

@@ -52,8 +52,9 @@ class MonitorService : LifecycleService() {
         camera = CameraFrameProvider(this).also { it.attach(this) }
         liveCamera = LiveCameraSession(this).also { it.attach(this) }
 
-        val token = Prefs.token(this)
-        server = HttpServer(Prefs.PORT, this, token, camera!!, liveCamera!!) { lastLocationJson }
+        val username = Prefs.username(this)
+        val password = Prefs.password(this)
+        server = HttpServer(Prefs.PORT, this, username, password, camera!!, liveCamera!!) { lastLocationJson }
         try {
             server?.start(NanoHTTPDTimeoutMs, false)
             DebugLog.log(this, "MonitorService", "Server HTTP jalan di port ${Prefs.PORT}")
